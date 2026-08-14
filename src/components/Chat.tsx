@@ -20,6 +20,7 @@ export default function Chat() {
       { message, history: priorHistory },
       {
         onSuccess: (res) => setHistory(res.history),
+        onError: () => setHistory(priorHistory),
       }
     );
   }
@@ -37,6 +38,9 @@ export default function Chat() {
           </div>
         ))}
         {chat.isPending && <p className="text-sm text-gray-500">Thinking…</p>}
+        {chat.isError && (
+          <p className="text-sm text-red-600">Failed to send — try again.</p>
+        )}
       </div>
       <form onSubmit={handleSubmit} className="mt-2 flex gap-2">
         <input
