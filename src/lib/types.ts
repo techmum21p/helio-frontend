@@ -1,0 +1,76 @@
+export interface MunicipalitySummary {
+  municipality_id: number;
+  name: string;
+  province: string;
+  region: string;
+  lat: number | null;
+  lon: number | null;
+  population: number | null;
+  income_class: string | null;
+  geo_score: number | null;
+  final_score: number | null;
+  web_score: number | null;
+  tier: string | null;
+  assessment: string | null;
+  opportunities: string[];
+  risks: string[];
+  solar_irradiance: number | null;
+  solar_yield_kwh: number | null;
+  pop_density: number | null;
+}
+
+export interface GeoBreakdown {
+  solar_irradiance: number | null;
+  solar_norm: number | null;
+  income_class: string | null;
+  income_score: number | null;
+  income_norm: number | null;
+  pop_density: number | null;
+  pop_density_norm: number | null;
+  geo_score: number | null;
+}
+
+export interface WebBreakdown {
+  weights: Record<string, number>;
+  business_count: number | null;
+  business_density: number | null;
+  avg_price_level: number | null;
+  price_signal: number | null;
+  avg_rating: number | null;
+  rating_signal: number | null;
+  commercial_anchors: number | null;
+  anchor_signal: number | null;
+  web_score: number | null;
+}
+
+export interface ScoreBreakdown {
+  weights: Record<string, number>;
+  geo: GeoBreakdown;
+  web: WebBreakdown | null;
+  final_weights: Record<string, number>;
+  final_score: number | null;
+}
+
+export interface ProvinceReport {
+  slug: string | null;
+  province: string;
+  markdown: string;
+  created_at: string | null;
+  file_path: string | null;
+}
+
+export interface ChatMessage {
+  role: string;
+  content: string;
+}
+
+export interface ChatRequest {
+  message: string;
+  history: ChatMessage[];
+  run_id?: string;
+}
+
+export interface ChatResponse {
+  reply: string;
+  history: ChatMessage[];
+}
