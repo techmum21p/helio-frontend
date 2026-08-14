@@ -1,22 +1,27 @@
 # Helio Web
 
-Next.js frontend for Helio — see `../MIGRATION_PLAN.md` (workspace root) for
-the Streamlit-UI-to-component mapping (§1.2) this was scaffolded from.
+Next.js frontend for Helio. See `CLAUDE.md` in this directory for the
+authoritative reference on structure, stack, and design docs — this file is
+just a quick-start.
 
-Empty skeleton as of this commit — no `npx create-next-app` run yet
-(deliberately, to avoid committing a framework's generated boilerplate
-before the frontend-agent actually starts building). Run it fresh when work
-starts, into this directory, then fill in the structure below.
+## Run locally
 
-## Structure
+```bash
+npm install
+npm run dev      # http://localhost:3000
+```
 
-- `src/app/` — Next.js App Router pages
-- `src/components/` — `Map`, `Legend`, `MunicipalityTable`, `DetailPanel`, `ScoreBreakdown`, `Chat` (see MIGRATION_PLAN.md §1.2 for what each replaces from the original Streamlit app)
-- `src/lib/api.ts` — typed fetch wrappers for the backend's 6 endpoints (MIGRATION_PLAN.md §2)
-- `src/styles/` — global styles
+Requires `NEXT_PUBLIC_API_BASE_URL` set (e.g. in `.env.local`) pointing at a
+running backend — see `../backend/CLAUDE.md` to start it locally. The app is
+client-side only (no SSR/API routes), so nothing renders correctly without a
+reachable backend.
+
+```bash
+npm run build     # static export to out/, targets Render Static Site
+```
 
 ## Hard constraint carried over from helio v1
 
 Never call an endpoint (real or imagined) that would trigger a live Google
-Places/Tavily fetch. The backend doesn't expose one — don't design a UI
-flow that assumes it will.
+Places/Tavily fetch. The backend doesn't expose one — don't design a UI flow
+that assumes it will.
