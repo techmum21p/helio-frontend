@@ -10,8 +10,16 @@ export default function DetailPanel({ municipalityId }: { municipalityId: number
   const [showBreakdown, setShowBreakdown] = useState(false);
   const [showReport, setShowReport] = useState(false);
 
-  const { data: breakdown } = useScoreBreakdown(showBreakdown ? municipalityId : null);
-  const { data: report } = useProvinceReport(showReport && detail ? detail.province : null);
+  const {
+    data: breakdown,
+    isLoading: breakdownLoading,
+    isError: breakdownError,
+  } = useScoreBreakdown(showBreakdown ? municipalityId : null);
+  const {
+    data: report,
+    isLoading: reportLoading,
+    isError: reportError,
+  } = useProvinceReport(showReport && detail ? detail.province : null);
 
   if (isLoading) return <p className="text-sm text-gray-600">Checking assessment freshness…</p>;
   if (isError || !detail) return <p className="text-sm text-amber-700">Municipality not found.</p>;
@@ -59,6 +67,12 @@ export default function DetailPanel({ municipalityId }: { municipalityId: number
 
       <details onToggle={(e) => setShowBreakdown((e.target as HTMLDetailsElement).open)}>
         <summary className="cursor-pointer text-sm font-medium">🧮 Score breakdown</summary>
+        {breakdownLoading && (
+          <p className="mt-2 text-sm text-gray-600">Loading score breakdown…</p>
+        )}
+        {breakdownError && (
+          <p className="mt-2 text-sm text-amber-700">No geo score for this municipality yet.</p>
+        )}
         {breakdown && (
           <div className="mt-2">
             <ScoreBreakdown breakdown={breakdown} />
@@ -70,6 +84,14 @@ export default function DetailPanel({ municipalityId }: { municipalityId: number
         <summary className="cursor-pointer text-sm font-medium">
           📄 {detail.province} province report
         </summary>
+        {reportLoading && (
+          <p className="mt-2 text-sm text-gray-600">Regenerating {detail.province} report…</p>
+        )}
+        {reportError && (
+          <p className="mt-2 text-sm text-amber-700">
+            No report available yet for {detail.province}.
+          </p>
+        )}
         {report && (
           <div className="mt-2 space-y-2">
             <pre className="max-h-64 overflow-auto whitespace-pre-wrap text-xs">{report.markdown}</pre>
