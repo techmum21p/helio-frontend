@@ -20,7 +20,12 @@ that assumes it will. Only the 6 endpoints in `MIGRATION_PLAN.md` §2 exist.
 
 ## Stack
 
-- Next.js 15, App Router, TypeScript.
+- Next.js 16.3.1, App Router, TypeScript. (Originally spec'd as Next.js 15;
+  shipped on 16 because `create-next-app` resolved to latest at scaffold
+  time — undocumented deviation, addendum added to the design spec §10.
+  Note: Next 16 defaults to Turbopack for both `dev` and `build`, unlike
+  Next 15's webpack default — relevant if a library misbehaves only under
+  this app's bundler, as `maplibre-gl@6.x` did.)
 - Tailwind CSS.
 - MapLibre GL JS (`react-map-gl/maplibre`) for the map — no API key needed.
 - TanStack Query (React Query) for client-side data fetching/caching.
