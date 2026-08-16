@@ -55,15 +55,27 @@ body {
 }
 
 @media print {
-  body[data-print-target] > *:not([data-print-root]) { display: none !important; }
+  /* Hide everything except the element usePrint() marked `.print-active`
+     for THIS print call — keyed on that class, not on the mere presence
+     of `data-print-root`, since multiple elements (e.g. ChatDrawer's bar,
+     which is always mounted once data has loaded) can carry
+     `data-print-root` at once. Only the current print target gets
+     `.print-active` (see lib/usePrint.ts), so a dialog print never
+     bleeds the chat bar in, and vice versa. */
+  body[data-print-target] > *:not(.print-active) { display: none !important; }
+  /* Scoped to an active usePrint() call only: `data-print-target` is set
+     transiently by usePrint() right before window.print() and removed on
+     `afterprint`, so a normal accidental Ctrl+P/Cmd+P (no usePrint() in
+     flight) leaves body unattributed and this rule inert — nothing here
+     causes a blank page outside of the print flow above. */
   body:not([data-print-target]) { display: none !important; }
-  [data-print-root] {
+  .print-active {
     position: static !important;
     background: none !important;
     padding: 0 !important;
     display: block !important;
   }
-  [data-print-root] > * {
+  .print-active > * {
     box-shadow: none !important;
     max-width: none !important;
     max-height: none !important;

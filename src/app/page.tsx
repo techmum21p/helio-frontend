@@ -26,6 +26,7 @@ export default function Page() {
   const [compareIds, setCompareIds] = useState<number[]>([]);
   const [compareOpen, setCompareOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
+  const [reportProvince, setReportProvince] = useState<string | null>(null);
   const [chatOpen, setChatOpen] = useState(false);
   const mapRef = useRef<MapLibreMap | null>(null);
   // MapPane sets mapRef.current inside its MapLibre "load" handler without
@@ -65,6 +66,11 @@ export default function Page() {
     setPane("list");
   }
 
+  function openReport(fallbackProvince: string | null) {
+    setReportProvince(province ?? fallbackProvince);
+    setReportOpen(true);
+  }
+
   if (isError) {
     return <p className="p-4 text-sm text-red-700">Failed to load municipalities.</p>;
   }
@@ -72,7 +78,7 @@ export default function Page() {
   const loaded = !isLoading && municipalities != null;
 
   return (
-    <div className="flex h-screen flex-col">
+    <div className="flex h-screen flex-col pb-11">
       <Header />
       <div className="flex flex-1 overflow-hidden">
         <aside className="flex w-[352px] flex-col border-r border-[var(--color-hairline)] px-[22px] py-[18px]">
@@ -91,7 +97,7 @@ export default function Page() {
                   onSelect={selectMunicipality}
                   compareIds={compareIds}
                   onToggleCompare={toggleCompare}
-                  onOpenReport={() => setReportOpen(true)}
+                  onOpenReport={() => openReport(province)}
                 />
               )}
               {pane === "detail" && selectedId != null && (
@@ -99,7 +105,12 @@ export default function Page() {
                   municipalityId={selectedId}
                   onBack={() => setPane("list")}
                   onOpenBreakdown={() => setPane("breakdown")}
-                  onOpenReport={() => setReportOpen(true)}
+                  onOpenReport={() =>
+                    openReport(
+                      municipalities.find((m) => m.municipality_id === selectedId)?.province ??
+                        null
+                    )
+                  }
                 />
               )}
               {pane === "breakdown" && selectedId != null && (
@@ -126,6 +137,7 @@ export default function Page() {
                 municipalities={municipalities}
                 selectedId={selectedId}
                 compareIds={compareIds}
+                province={province}
                 onSelect={selectMunicipality}
                 mapRef={mapRef}
               />
@@ -159,9 +171,9 @@ export default function Page() {
             municipalities={municipalities.filter((m) => compareIds.includes(m.municipality_id))}
           />
           <ReportDialog
-            open={reportOpen && province != null}
+            open={reportOpen && reportProvince != null}
             onClose={() => setReportOpen(false)}
-            province={province}
+            province={reportProvince}
           />
         </>
       )}
