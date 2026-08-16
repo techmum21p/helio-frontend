@@ -2,14 +2,18 @@
 
 import { useMemo } from "react";
 import Map, { Source, Layer, type MapLayerMouseEvent } from "react-map-gl/maplibre";
+import type { MapLibreEvent } from "maplibre-gl";
 import type { MunicipalitySummary } from "@/lib/types";
 import { colorOf } from "@/lib/scoring";
+import { mapStyle, MUNICIPALITY_LAYER_ID } from "./mapStyle";
 import "maplibre-gl/dist/maplibre-gl.css";
 
-interface Props {
+export interface MapPaneProps {
   municipalities: MunicipalitySummary[];
   selectedId: number | null;
+  compareIds: number[];
   onSelect: (id: number) => void;
+  mapRef: React.RefObject<import("maplibre-gl").Map | null>; // exposed so MapOverlay can call map.project()
 }
 
 function toFeatureCollection(municipalities: MunicipalitySummary[]) {
@@ -22,16 +26,20 @@ function toFeatureCollection(municipalities: MunicipalitySummary[]) {
         geometry: { type: "Point" as const, coordinates: [m.lon as number, m.lat as number] },
         properties: {
           municipality_id: m.municipality_id,
+          score,
+          scored: m.final_score != null,
           color: colorOf(m),
-          radius: 4 + score * 10,
-          opacity: m.final_score != null ? 0.85 : 0.35,
         },
       };
     });
   return { type: "FeatureCollection" as const, features };
 }
 
-export default function MunicipalityMap({ municipalities, selectedId, onSelect }: Props) {
+// `selectedId` and `compareIds` are part of MapPaneProps for parity with
+// the shared map data flow (page.tsx passes the same state to MapOverlay),
+// but are unused here: selection rings and compare rings are rendered by
+// Task 3's MapOverlay, not by MapPane's GL layers.
+export default function MapPane({ municipalities, onSelect, mapRef }: MapPaneProps) {
   const plottable = useMemo(
     () => municipalities.filter((m) => m.lat != null && m.lon != null),
     [municipalities]
@@ -45,65 +53,38 @@ export default function MunicipalityMap({ municipalities, selectedId, onSelect }
       }
     : { lat: 12.5, lon: 122.5 };
 
-  const selected =
-    selectedId != null ? plottable.find((m) => m.municipality_id === selectedId) : undefined;
-  const selectedData = selected
-    ? {
-        type: "FeatureCollection" as const,
-        features: [
-          {
-            type: "Feature" as const,
-            geometry: {
-              type: "Point" as const,
-              coordinates: [selected.lon as number, selected.lat as number],
-            },
-            properties: {},
-          },
-        ],
-      }
-    : null;
-
   function handleClick(e: MapLayerMouseEvent) {
     const feature = e.features?.[0];
     const id = feature?.properties?.municipality_id;
     if (typeof id === "number") onSelect(id);
   }
 
+  function handleLoad(e: MapLibreEvent) {
+    mapRef.current = e.target;
+  }
+
   return (
     <Map
       initialViewState={{ longitude: center.lon, latitude: center.lat, zoom: 6 }}
       style={{ width: "100%", height: 560 }}
-      mapStyle="https://basemaps.cartocdn.com/gl/positron-gl-style/style.json"
-      interactiveLayerIds={["municipalities-circles"]}
+      mapStyle={mapStyle}
+      interactiveLayerIds={[MUNICIPALITY_LAYER_ID]}
       onClick={handleClick}
+      onLoad={handleLoad}
     >
       <Source id="municipalities" type="geojson" data={data}>
         <Layer
-          id="municipalities-circles"
+          id={MUNICIPALITY_LAYER_ID}
           type="circle"
           paint={{
-            "circle-radius": ["get", "radius"],
+            "circle-radius": ["+", 3.5, ["*", ["get", "score"], 5.5]],
             "circle-color": ["get", "color"],
-            "circle-opacity": ["get", "opacity"],
+            "circle-opacity": ["case", ["==", ["get", "scored"], true], 0.8, 0.45],
             "circle-stroke-width": 1,
             "circle-stroke-color": ["get", "color"],
           }}
         />
       </Source>
-      {selectedData && (
-        <Source id="selected" type="geojson" data={selectedData}>
-          <Layer
-            id="selected-halo"
-            type="circle"
-            paint={{
-              "circle-radius": 18,
-              "circle-color": "rgba(0,0,0,0)",
-              "circle-stroke-width": 3,
-              "circle-stroke-color": "#0000ff",
-            }}
-          />
-        </Source>
-      )}
     </Map>
   );
 }
