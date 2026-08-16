@@ -12,11 +12,12 @@ export interface MapPaneProps {
   municipalities: MunicipalitySummary[];
   selectedId: number | null;
   compareIds: number[];
+  province: string | null;
   onSelect: (id: number) => void;
   mapRef: React.RefObject<import("maplibre-gl").Map | null>; // exposed so MapOverlay can call map.project()
 }
 
-function toFeatureCollection(municipalities: MunicipalitySummary[]) {
+function toFeatureCollection(municipalities: MunicipalitySummary[], province: string | null) {
   const features = municipalities
     .filter((m) => m.lat != null && m.lon != null)
     .map((m) => {
@@ -29,6 +30,9 @@ function toFeatureCollection(municipalities: MunicipalitySummary[]) {
           score,
           scored: m.final_score != null,
           color: colorOf(m),
+          // Only dim when an explicit province filter is active — a null
+          // filter means every dot renders normally.
+          inProvince: province == null || m.province === province,
         },
       };
     });
@@ -39,12 +43,15 @@ function toFeatureCollection(municipalities: MunicipalitySummary[]) {
 // the shared map data flow (page.tsx passes the same state to MapOverlay),
 // but are unused here: selection rings and compare rings are rendered by
 // Task 3's MapOverlay, not by MapPane's GL layers.
-export default function MapPane({ municipalities, onSelect, mapRef }: MapPaneProps) {
+export default function MapPane({ municipalities, province, onSelect, mapRef }: MapPaneProps) {
   const plottable = useMemo(
     () => municipalities.filter((m) => m.lat != null && m.lon != null),
     [municipalities]
   );
-  const data = useMemo(() => toFeatureCollection(municipalities), [municipalities]);
+  const data = useMemo(
+    () => toFeatureCollection(municipalities, province),
+    [municipalities, province]
+  );
 
   const center = plottable.length
     ? {
@@ -66,7 +73,7 @@ export default function MapPane({ municipalities, onSelect, mapRef }: MapPanePro
   return (
     <Map
       initialViewState={{ longitude: center.lon, latitude: center.lat, zoom: 6 }}
-      style={{ width: "100%", height: 560 }}
+      style={{ width: "100%", height: "100%" }}
       mapStyle={mapStyle}
       interactiveLayerIds={[MUNICIPALITY_LAYER_ID]}
       onClick={handleClick}
@@ -78,10 +85,25 @@ export default function MapPane({ municipalities, onSelect, mapRef }: MapPanePro
           type="circle"
           paint={{
             "circle-radius": ["+", 3.5, ["*", ["get", "score"], 5.5]],
-            "circle-color": ["get", "color"],
-            "circle-opacity": ["case", ["==", ["get", "scored"], true], 0.8, 0.45],
+            "circle-color": [
+              "case",
+              ["get", "inProvince"],
+              ["get", "color"],
+              "#9b9891",
+            ],
+            "circle-opacity": [
+              "case",
+              ["get", "inProvince"],
+              ["case", ["==", ["get", "scored"], true], 0.8, 0.45],
+              0.25,
+            ],
             "circle-stroke-width": 1,
-            "circle-stroke-color": ["get", "color"],
+            "circle-stroke-color": [
+              "case",
+              ["get", "inProvince"],
+              ["get", "color"],
+              "#9b9891",
+            ],
           }}
         />
       </Source>

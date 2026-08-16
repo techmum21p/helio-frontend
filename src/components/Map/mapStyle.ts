@@ -23,12 +23,13 @@ export const mapStyle: StyleSpecification = {
       url: "https://tiles.basemaps.cartocdn.com/vector/carto.streets/v1/tiles.json",
     },
   },
-  glyphs: "https://tiles.basemaps.cartocdn.com/fonts/{fontstack}/{range}.pbf",
   layers: [
     {
+      // In the OpenMapTiles schema, land IS the background — there is no
+      // land polygon layer — so this is the land fill, not water/ground.
       id: "background",
       type: "background",
-      paint: { "background-color": "#f0eeea" },
+      paint: { "background-color": "#e3dfd6" },
     },
     {
       id: "land",
@@ -36,6 +37,15 @@ export const mapStyle: StyleSpecification = {
       source: "carto",
       "source-layer": "landcover",
       paint: { "fill-color": "#e3dfd6" },
+    },
+    {
+      // Real water fill, drawn on top of the land background so the
+      // coastline actually shows up.
+      id: "water",
+      type: "fill",
+      source: "carto",
+      "source-layer": "water",
+      paint: { "fill-color": "#f0eeea" },
     },
     {
       id: "boundary",

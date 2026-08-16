@@ -49,15 +49,27 @@ export default function MapOverlay({
     [municipalities]
   );
 
-  // Declutter: recompute the set of municipalities whose ring/tooltip
-  // decoration is shown on mount and whenever the map's viewport changes.
-  // This does not hide the underlying GL dots — MapLibre already renders
-  // every point cheaply at this data volume — it only governs which dots
-  // get overlay decoration (rings/labels) in dense clusters.
+  // Declutter recompute (set of municipalities whose ring/tooltip
+  // decoration is shown) + a "bump" to force a re-render so rings/tooltips
+  // that are positioned via `map.project()` on every render track the map
+  // during a live drag, merged into a single effect so a single move/zoom
+  // tick only triggers one listener registration per event name (each
+  // previously had its own `map.on`/`map.off` pair for the same events,
+  // costing two renders per tick).
+  //
+  // The declutter recompute itself only runs on `moveend`/`zoomend` — it
+  // does a full sort + `map.project()` calls + a greedy pairwise distance
+  // scan, which is too expensive to run on every animation frame during a
+  // pan/zoom gesture. The re-render "bump" still runs on every
+  // `move`/`zoom` tick since ring/tooltip positions DO need to track the
+  // cursor live during a drag, not just at gesture end. This does not hide
+  // the underlying GL dots — MapLibre already renders every point cheaply
+  // at this data volume — it only governs which dots get overlay
+  // decoration (rings/labels) in dense clusters.
   useEffect(() => {
     if (!map) return;
 
-    function recompute() {
+    function recomputeDeclutter() {
       if (!map) return;
       // Pre-sort by score descending so declutter()'s priority-only sort
       // ties (the vast majority of points, which all share priority 0)
@@ -73,17 +85,31 @@ export default function MapOverlay({
               : 0;
         return { id: m.municipality_id, x: p.x, y: p.y, priority };
       });
-      setVisibleIds(new Set(declutter(points)));
+      const next = new Set(declutter(points));
+      setVisibleIds((prev) => {
+        if (prev.size === next.size && [...prev].every((id) => next.has(id))) {
+          return prev; // no change — skip the re-render
+        }
+        return next;
+      });
     }
 
-    recompute();
-    map.on("move", recompute);
-    map.on("zoom", recompute);
-    map.on("resize", recompute);
+    function bump() {
+      forceRerender((n) => n + 1);
+    }
+
+    recomputeDeclutter();
+    map.on("moveend", recomputeDeclutter);
+    map.on("zoomend", recomputeDeclutter);
+    map.on("resize", recomputeDeclutter);
+    map.on("move", bump);
+    map.on("zoom", bump);
     return () => {
-      map.off("move", recompute);
-      map.off("zoom", recompute);
-      map.off("resize", recompute);
+      map.off("moveend", recomputeDeclutter);
+      map.off("zoomend", recomputeDeclutter);
+      map.off("resize", recomputeDeclutter);
+      map.off("move", bump);
+      map.off("zoom", bump);
     };
   }, [map, plottable, selectedId, compareIds]);
 
@@ -112,21 +138,6 @@ export default function MapOverlay({
       map.off("mouseleave", MUNICIPALITY_LAYER_ID, handleLeave);
     };
   }, [map, municipalities]);
-
-  // Re-render when the map moves/zooms so rings track the map even though
-  // `map` itself never changes identity (it's a ref-style prop).
-  useEffect(() => {
-    if (!map) return;
-    function bump() {
-      forceRerender((n) => n + 1);
-    }
-    map.on("move", bump);
-    map.on("zoom", bump);
-    return () => {
-      map.off("move", bump);
-      map.off("zoom", bump);
-    };
-  }, [map]);
 
   if (!map) return null;
 
