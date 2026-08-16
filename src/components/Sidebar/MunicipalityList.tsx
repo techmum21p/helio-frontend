@@ -2,8 +2,8 @@
 
 import { useMemo } from "react";
 import type { MunicipalitySummary } from "@/lib/types";
-import { TIER_LABEL, TIER_TEXT, tierOf } from "@/lib/tiers";
 import { Check } from "@/components/icons";
+import TierTag from "./TierTag";
 
 export interface MunicipalityListProps {
   municipalities: MunicipalitySummary[];
@@ -108,7 +108,6 @@ export default function MunicipalityList({
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         {filtered.map((m) => {
-          const tier = tierOf(m.final_score);
           const isComparing = compareIds.includes(m.municipality_id);
           return (
             <div
@@ -143,12 +142,7 @@ export default function MunicipalityList({
                 {m.final_score != null ? m.final_score.toFixed(3) : "—"}
               </span>
 
-              <span
-                className="rounded-[2px] border px-2 py-0.5 text-[9.5px] uppercase tracking-wide"
-                style={{ borderColor: TIER_TEXT[tier], color: TIER_TEXT[tier], background: "transparent" }}
-              >
-                {TIER_LABEL[tier]}
-              </span>
+              <TierTag finalScore={m.final_score} />
             </div>
           );
         })}
