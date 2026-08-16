@@ -1,51 +1,170 @@
 "use client";
 
-import { useState } from "react";
-import Legend from "@/components/Legend";
-import MunicipalityMap from "@/components/Map";
-import MunicipalityTable from "@/components/MunicipalityTable";
-import DetailPanel from "@/components/DetailPanel";
-import Chat from "@/components/Chat";
+import { useEffect, useRef, useState } from "react";
+import type { Map as MapLibreMap } from "maplibre-gl";
+import Header from "@/components/Header";
+import MunicipalityList from "@/components/Sidebar/MunicipalityList";
+import DetailPanel from "@/components/Sidebar/DetailPanel";
+import ScoreBreakdownView from "@/components/Sidebar/ScoreBreakdownView";
+import CompareBar from "@/components/Sidebar/CompareBar";
+import MapPane from "@/components/Map/MapPane";
+import MapOverlay from "@/components/Map/MapOverlay";
+import ComparisonDialog from "@/components/Dialogs/ComparisonDialog";
+import ReportDialog from "@/components/Dialogs/ReportDialog";
+import ChatDrawer from "@/components/Chat/ChatDrawer";
+import LoadingState, { ChatBarDisabled } from "@/components/LoadingState";
 import { useMunicipalities } from "@/lib/hooks";
+
+type Pane = "list" | "detail" | "breakdown";
 
 export default function Page() {
   const { data: municipalities, isLoading, isError } = useMunicipalities();
+  const [search, setSearch] = useState("");
+  const [province, setProvince] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [pane, setPane] = useState<Pane>("list");
+  const [compareIds, setCompareIds] = useState<number[]>([]);
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+  const mapRef = useRef<MapLibreMap | null>(null);
+  // MapPane sets mapRef.current inside its MapLibre "load" handler without
+  // notifying this component, so reading mapRef.current during render would
+  // (a) stay stale until some unrelated state change re-renders Page, and
+  // (b) violate the rules of hooks (refs must not be read during render).
+  // Mirror the ref into state once it's populated, polling briefly after
+  // mount, so MapOverlay gets a fresh, render-safe `map` value without
+  // changing MapPane's documented ref-based interface.
+  const [mapInstance, setMapInstance] = useState<MapLibreMap | null>(null);
+  useEffect(() => {
+    if (mapInstance) return;
+    let raf: number;
+    function check() {
+      if (mapRef.current) {
+        setMapInstance(mapRef.current);
+      } else {
+        raf = requestAnimationFrame(check);
+      }
+    }
+    raf = requestAnimationFrame(check);
+    return () => cancelAnimationFrame(raf);
+  }, [mapInstance]);
+
+  function toggleCompare(id: number) {
+    setCompareIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
+  }
+
+  function selectMunicipality(id: number) {
+    setSelectedId(id);
+    setPane("detail");
+  }
+
+  function resetMapView() {
+    setProvince(null);
+    setSelectedId(null);
+    setPane("list");
+  }
+
+  if (isError) {
+    return <p className="p-4 text-sm text-red-700">Failed to load municipalities.</p>;
+  }
+
+  const loaded = !isLoading && municipalities != null;
 
   return (
-    <main className="flex min-h-screen flex-col gap-6 p-4 lg:flex-row">
-      <section className="lg:flex-[3]">
-        <h1 className="mb-2 text-2xl font-bold">☀️ Helio Solar Opportunity Map</h1>
-        <Legend />
-        {isLoading && <p className="text-sm text-gray-600">Loading municipalities…</p>}
-        {isError && <p className="text-sm text-red-700">Failed to load municipalities.</p>}
-        {municipalities && (
-          <>
-            <MunicipalityMap
-              municipalities={municipalities}
-              selectedId={selectedId}
-              onSelect={setSelectedId}
-            />
-            <hr className="my-4" />
-            <h2 className="mb-2 text-lg font-semibold">Province filter &amp; search</h2>
-            <MunicipalityTable
-              municipalities={municipalities}
-              selectedId={selectedId}
-              onSelect={setSelectedId}
-            />
-            <hr className="my-4" />
-            <h2 className="mb-2 text-lg font-semibold">Drill into a municipality</h2>
-            {selectedId != null ? (
-              <DetailPanel municipalityId={selectedId} />
-            ) : (
-              <p className="text-sm text-gray-600">Select a municipality on the map or table above.</p>
-            )}
-          </>
-        )}
-      </section>
-      <section className="lg:flex-[1.3]">
-        <Chat />
-      </section>
-    </main>
+    <div className="flex h-screen flex-col">
+      <Header />
+      <div className="flex flex-1 overflow-hidden">
+        <aside className="flex w-[352px] flex-col border-r border-[var(--color-hairline)] px-[22px] py-[18px]">
+          {!loaded ? (
+            <LoadingState />
+          ) : (
+            <>
+              {pane === "list" && (
+                <MunicipalityList
+                  municipalities={municipalities}
+                  search={search}
+                  onSearchChange={setSearch}
+                  province={province}
+                  onProvinceChange={setProvince}
+                  selectedId={selectedId}
+                  onSelect={selectMunicipality}
+                  compareIds={compareIds}
+                  onToggleCompare={toggleCompare}
+                  onOpenReport={() => setReportOpen(true)}
+                />
+              )}
+              {pane === "detail" && selectedId != null && (
+                <DetailPanel
+                  municipalityId={selectedId}
+                  onBack={() => setPane("list")}
+                  onOpenBreakdown={() => setPane("breakdown")}
+                  onOpenReport={() => setReportOpen(true)}
+                />
+              )}
+              {pane === "breakdown" && selectedId != null && (
+                <ScoreBreakdownView
+                  municipalityId={selectedId}
+                  municipalityName={
+                    municipalities.find((m) => m.municipality_id === selectedId)?.name ?? ""
+                  }
+                  onBack={() => setPane("detail")}
+                />
+              )}
+              <CompareBar
+                compareIds={compareIds}
+                onClear={() => setCompareIds([])}
+                onOpenCompare={() => setCompareOpen(true)}
+              />
+            </>
+          )}
+        </aside>
+        <div className="relative flex-1 bg-[var(--color-map-ground)]">
+          {loaded && (
+            <>
+              <MapPane
+                municipalities={municipalities}
+                selectedId={selectedId}
+                compareIds={compareIds}
+                onSelect={selectMunicipality}
+                mapRef={mapRef}
+              />
+              <MapOverlay
+                map={mapInstance}
+                municipalities={municipalities}
+                selectedId={selectedId}
+                compareIds={compareIds}
+                province={province}
+                onReset={resetMapView}
+              />
+            </>
+          )}
+        </div>
+      </div>
+      {!loaded ? (
+        <ChatBarDisabled />
+      ) : (
+        <ChatDrawer
+          open={chatOpen}
+          onToggle={() => setChatOpen((o) => !o)}
+          compareIds={compareIds}
+          municipalities={municipalities}
+        />
+      )}
+      {loaded && (
+        <>
+          <ComparisonDialog
+            open={compareOpen}
+            onClose={() => setCompareOpen(false)}
+            municipalities={municipalities.filter((m) => compareIds.includes(m.municipality_id))}
+          />
+          <ReportDialog
+            open={reportOpen && province != null}
+            onClose={() => setReportOpen(false)}
+            province={province}
+          />
+        </>
+      )}
+    </div>
   );
 }
