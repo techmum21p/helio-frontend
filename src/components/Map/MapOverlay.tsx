@@ -59,7 +59,11 @@ export default function MapOverlay({
 
     function recompute() {
       if (!map) return;
-      const points: ScreenPoint[] = plottable.map((m) => {
+      // Pre-sort by score descending so declutter()'s priority-only sort
+      // ties (the vast majority of points, which all share priority 0)
+      // resolve toward the higher-scoring municipality, per the brief.
+      const bySco = [...plottable].sort((a, b) => scoreOf(b) - scoreOf(a));
+      const points: ScreenPoint[] = bySco.map((m) => {
         const p = map.project([m.lon as number, m.lat as number]);
         const priority =
           m.municipality_id === selectedId
