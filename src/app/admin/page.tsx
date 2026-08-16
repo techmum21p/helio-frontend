@@ -149,7 +149,7 @@ export default function AdminPage() {
           Last 30 days · updated 16 Aug 2026, 09:12 PHT
         </p>
 
-        <div className="mb-8 grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4 max-[900px]:grid-cols-2 max-[560px]:grid-cols-1">
+        <div className="mb-8 grid grid-cols-1 gap-5 min-[561px]:grid-cols-2 min-[900px]:grid-cols-4">
           {STATS.map((s) => (
             <div
               key={s.label}

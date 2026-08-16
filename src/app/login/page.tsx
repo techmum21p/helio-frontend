@@ -29,12 +29,12 @@ export default function LoginPage() {
 
   return (
     <div
-      className="flex min-h-screen flex-col md:flex-row"
+      className="flex min-h-screen flex-col min-[900px]:flex-row"
       style={{ color: "var(--color-text)" }}
     >
       {/* Left panel */}
       <div
-        className="flex flex-col justify-between gap-10 px-7 py-14 md:w-[44%] md:min-w-[420px]"
+        className="flex flex-col justify-between gap-10 px-7 py-14 min-[900px]:w-[44%] min-[900px]:min-w-[420px]"
         style={{ background: "var(--color-panel-dark)", color: "#eceae5" }}
       >
         <div>
