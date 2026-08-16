@@ -53,3 +53,20 @@ body {
   font-family: var(--font-manrope), sans-serif;
   font-weight: 300;
 }
+
+@media print {
+  body[data-print-target] > *:not([data-print-root]) { display: none !important; }
+  body:not([data-print-target]) { display: none !important; }
+  [data-print-root] {
+    position: static !important;
+    background: none !important;
+    padding: 0 !important;
+    display: block !important;
+  }
+  [data-print-root] > * {
+    box-shadow: none !important;
+    max-width: none !important;
+    max-height: none !important;
+    overflow: visible !important;
+  }
+}
