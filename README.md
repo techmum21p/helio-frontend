@@ -36,9 +36,12 @@ npm run build     # static export to out/, targets Render Static Site
 
 ## Layout
 
-Single page, two-column layout mirroring the original Streamlit
-`st.columns([3, 1.3])`: map/table/detail column on the left, chat column on
-the right. See `CLAUDE.md` §Structure for the component breakdown.
+A header bar, a 352px sidebar (municipality list / detail / score
+breakdown panes, plus a compare bar) on the left, a full-height map pane
+on the right, and a fixed bottom "Ask Helio" chat drawer that overlays the
+whole page. This replaced the original two-column layout that mirrored
+Streamlit's `st.columns([3, 1.3])`. See `CLAUDE.md` §Structure for the
+component breakdown.
 
 ## Hard constraint carried over from helio v1
 
