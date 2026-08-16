@@ -1,7 +1,7 @@
-import { TIER_COLORS, TIER_LABELS, type Tier } from "@/lib/scoring";
+import { TIER_FILL, TIER_LABEL, type Tier } from "@/lib/tiers";
 
 export default function Legend() {
-  const tiers = Object.keys(TIER_LABELS) as Tier[];
+  const tiers = Object.keys(TIER_LABEL) as Tier[];
   return (
     <div className="mb-2 flex flex-wrap items-center gap-4 text-sm">
       <span className="font-medium">Solar Opportunity Score:</span>
@@ -9,9 +9,9 @@ export default function Legend() {
         <span key={tier} className="inline-flex items-center gap-1.5">
           <span
             className="inline-block h-3 w-3 rounded-full"
-            style={{ backgroundColor: TIER_COLORS[tier] }}
+            style={{ backgroundColor: TIER_FILL[tier] }}
           />
-          {TIER_LABELS[tier]}
+          {TIER_LABEL[tier]}
         </span>
       ))}
     </div>

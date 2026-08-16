@@ -1,20 +1,55 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --color-bg: #f3f2f2;
+  --color-map-ground: #f0eeea;
+  --color-land-fill: #e3dfd6;
+  --color-land-stroke: #bcb5a8;
+  --color-text: #201f1d;
+  --color-panel-dark: #201f1d;
+  --color-accent: #b68235;
+  --color-accent-deep: #7d5411;
+  --color-accent-tint: #f0e4cf;
+  --color-tier-high: #3f7050;
+  --color-tier-high-text: #2f5a40;
+  --color-tier-medium: #b68235;
+  --color-tier-medium-text: #7d5411;
+  --color-tier-low: #a34a3c;
+  --color-tier-low-text: #83392d;
+  --color-tier-unscored: #bab6b6;
+  --color-tagline-yellow: #e2b45f;
+  --color-hairline: #d9d6d0;
+  --radius-md: 4px;
   color-scheme: light;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-bg: var(--color-bg);
+  --color-map-ground: var(--color-map-ground);
+  --color-land-fill: var(--color-land-fill);
+  --color-land-stroke: var(--color-land-stroke);
+  --color-text: var(--color-text);
+  --color-panel-dark: var(--color-panel-dark);
+  --color-accent: var(--color-accent);
+  --color-accent-deep: var(--color-accent-deep);
+  --color-accent-tint: var(--color-accent-tint);
+  --color-tier-high: var(--color-tier-high);
+  --color-tier-high-text: var(--color-tier-high-text);
+  --color-tier-medium: var(--color-tier-medium);
+  --color-tier-medium-text: var(--color-tier-medium-text);
+  --color-tier-low: var(--color-tier-low);
+  --color-tier-low-text: var(--color-tier-low-text);
+  --color-tier-unscored: var(--color-tier-unscored);
+  --color-tagline-yellow: var(--color-tagline-yellow);
+  --color-hairline: var(--color-hairline);
+  --radius-md: var(--radius-md);
+  --font-manrope: var(--font-manrope);
+  --font-cormorant: var(--font-cormorant);
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-manrope), sans-serif;
+  font-weight: 300;
 }
