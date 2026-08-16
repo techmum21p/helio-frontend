@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent, type KeyboardEvent } from "react";
+import { createPortal } from "react-dom";
 import { useChat } from "@/lib/hooks";
 import { usePrint } from "@/lib/usePrint";
 import type { ChatMessage, MunicipalitySummary } from "@/lib/types";
@@ -76,8 +77,10 @@ export default function ChatDrawer({ open, onToggle, compareIds, municipalities 
     ? `Compare ${compareIds.length} municipalities?`
     : "Ask about solar opportunities…";
 
+  if (typeof document === "undefined") return null;
+
   if (!open) {
-    return (
+    return createPortal(
       <div
         id="chat-drawer"
         data-print-root="chat-drawer"
@@ -98,11 +101,12 @@ export default function ChatDrawer({ open, onToggle, compareIds, municipalities 
           <span className="text-[13px] text-gray-500">{hint}</span>
         </div>
         <span className="text-gray-500">⌃</span>
-      </div>
+      </div>,
+      document.body
     );
   }
 
-  return (
+  return createPortal(
     <div
       id="chat-drawer"
       data-print-root="chat-drawer"
@@ -233,6 +237,7 @@ export default function ChatDrawer({ open, onToggle, compareIds, municipalities 
           Send
         </button>
       </form>
-    </div>
+    </div>,
+    document.body
   );
 }
