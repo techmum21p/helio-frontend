@@ -1,0 +1,238 @@
+"use client";
+
+import { useState, type FormEvent, type KeyboardEvent } from "react";
+import { useChat } from "@/lib/hooks";
+import { usePrint } from "@/lib/usePrint";
+import type { ChatMessage, MunicipalitySummary } from "@/lib/types";
+
+export interface ChatDrawerProps {
+  open: boolean;
+  onToggle: () => void;
+  compareIds: number[];
+  municipalities: MunicipalitySummary[]; // for building the "Compare X, Y" chip label and name-matching hints
+}
+
+const PRINT_TARGET_ID = "chat-drawer";
+
+const SUGGESTIONS = [
+  "Top opportunities in Cebu",
+  "Compare high-tier municipalities",
+  "What drives the geo score?",
+  "Municipalities with low web presence",
+];
+
+function splitSources(content: string): { body: string; sources: string | null } {
+  const lines = content.split("\n");
+  const sourceIdx = lines.findIndex((line) => /^sources:/i.test(line.trim()));
+  if (sourceIdx === -1) return { body: content, sources: null };
+  const sources = lines[sourceIdx];
+  const rest = lines.filter((_, i) => i !== sourceIdx).join("\n").trim();
+  return { body: rest, sources };
+}
+
+function compareLabel(municipalities: MunicipalitySummary[], compareIds: number[]): string {
+  const names = compareIds
+    .map((id) => municipalities.find((m) => m.municipality_id === id)?.name)
+    .filter((n): n is string => Boolean(n));
+  if (names.length <= 2) return names.join(", ");
+  return `${names.slice(0, 2).join(", ")}, +${names.length - 2} more`;
+}
+
+export default function ChatDrawer({ open, onToggle, compareIds, municipalities }: ChatDrawerProps) {
+  const [msgs, setMsgs] = useState<ChatMessage[]>([]);
+  const [chatInput, setChatInput] = useState("");
+  const chat = useChat();
+  const print = usePrint(PRINT_TARGET_ID);
+
+  function sendMessage(text: string) {
+    const message = text.trim();
+    if (!message) return;
+    const priorHistory = msgs;
+    setMsgs([...priorHistory, { role: "user", content: message }]);
+    setChatInput("");
+    chat.mutate(
+      { message, history: priorHistory },
+      {
+        onSuccess: (res) => setMsgs(res.history),
+        onError: () => setMsgs(priorHistory),
+      }
+    );
+  }
+
+  function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    sendMessage(chatInput);
+  }
+
+  function handleKeyDown(e: KeyboardEvent<HTMLInputElement>) {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      sendMessage(chatInput);
+    }
+  }
+
+  const hasCompare = compareIds.length >= 2;
+  const hint = hasCompare
+    ? `Compare ${compareIds.length} municipalities?`
+    : "Ask about solar opportunities…";
+
+  if (!open) {
+    return (
+      <div
+        id="chat-drawer"
+        data-print-root="chat-drawer"
+        role="button"
+        tabIndex={0}
+        onClick={onToggle}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") onToggle();
+        }}
+        className="fixed inset-x-0 bottom-0 z-40 flex h-11 cursor-pointer items-center justify-between border-t bg-white px-4"
+        style={{ borderColor: "var(--color-hairline)" }}
+      >
+        <div className="flex items-center gap-2">
+          <span style={{ color: "#2f5a40" }}>★</span>
+          <span className="font-semibold" style={{ color: "#2f5a40", fontWeight: 600 }}>
+            Ask Helio
+          </span>
+          <span className="text-[13px] text-gray-500">{hint}</span>
+        </div>
+        <span className="text-gray-500">⌃</span>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      id="chat-drawer"
+      data-print-root="chat-drawer"
+      className="fixed inset-x-0 bottom-0 z-40 flex flex-col bg-white"
+      style={{
+        height: "min(365px, 55vh)",
+        borderTop: "2px solid var(--color-panel-dark)",
+      }}
+    >
+      {/* Header */}
+      <div
+        className="flex items-center justify-between border-b px-4 py-2"
+        style={{ borderColor: "var(--color-hairline)" }}
+      >
+        <div>
+          <span className="font-semibold" style={{ color: "#2f5a40", fontWeight: 600 }}>
+            Ask Helio
+          </span>
+          <p className="text-[11px] text-gray-500">
+            Answers cite cached scores only — no live fetches
+          </p>
+        </div>
+        <div className="flex items-center gap-3">
+          {msgs.length > 0 && (
+            <button
+              type="button"
+              onClick={print}
+              className="text-[12px] font-medium"
+              style={{ color: "var(--color-accent-deep)" }}
+            >
+              Export PDF
+            </button>
+          )}
+          <button type="button" onClick={onToggle} className="text-gray-500" aria-label="Collapse chat">
+            ⌄
+          </button>
+        </div>
+      </div>
+
+      {/* Messages */}
+      <div className="flex-1 space-y-3 overflow-y-auto px-4 py-3">
+        {msgs.length === 0 && (
+          <div className="flex flex-wrap gap-2">
+            {SUGGESTIONS.map((s) => (
+              <button
+                key={s}
+                type="button"
+                onClick={() => setChatInput(s)}
+                className="rounded-full border px-3 py-1 text-[12px]"
+                style={{ borderColor: "var(--color-hairline)" }}
+              >
+                {s}
+              </button>
+            ))}
+            {hasCompare && (
+              <button
+                type="button"
+                onClick={() => sendMessage(`Compare ${compareLabel(municipalities, compareIds)}`)}
+                className="rounded-full border px-3 py-1 text-[12px] font-medium"
+                style={{ borderColor: "var(--color-accent)", color: "var(--color-accent-deep)" }}
+              >
+                Compare {compareLabel(municipalities, compareIds)}
+              </button>
+            )}
+          </div>
+        )}
+
+        {msgs.map((msg, i) => {
+          if (msg.role === "user") {
+            return (
+              <div key={i} className="flex justify-end">
+                <div
+                  className="rounded border px-3 py-1.5 text-sm"
+                  style={{ maxWidth: "52%", background: "var(--color-neutral-100, #f5f5f4)", borderColor: "var(--color-hairline)" }}
+                >
+                  {msg.content}
+                </div>
+              </div>
+            );
+          }
+          const { body, sources } = splitSources(msg.content);
+          return (
+            <div key={i} className="flex flex-col items-start">
+              <span
+                className="text-[10px] font-semibold uppercase tracking-wide"
+                style={{ color: "var(--color-accent-deep)", fontVariant: "small-caps" }}
+              >
+                HELIO
+              </span>
+              <p className="text-justify text-sm">{body}</p>
+              {sources && <p className="mt-1 text-[11px] text-gray-500">{sources}</p>}
+            </div>
+          );
+        })}
+
+        {chat.isPending && (
+          <div className="flex items-center gap-2 text-[12px] text-gray-500">
+            <span className="h-2 w-2 animate-pulse rounded-full bg-gray-400" />
+            Thinking…
+          </div>
+        )}
+        {chat.isError && (
+          <p className="text-sm text-red-600">Failed to send — try again.</p>
+        )}
+      </div>
+
+      {/* Input row */}
+      <form
+        onSubmit={handleSubmit}
+        className="flex gap-2 border-t px-4 py-2"
+        style={{ borderColor: "var(--color-hairline)" }}
+      >
+        <input
+          className="flex-1 rounded border px-2 py-1.5 text-sm"
+          style={{ borderColor: "var(--color-hairline)" }}
+          placeholder="Ask about any municipality…"
+          value={chatInput}
+          onChange={(e) => setChatInput(e.target.value)}
+          onKeyDown={handleKeyDown}
+          disabled={chat.isPending}
+        />
+        <button
+          type="submit"
+          className="rounded border px-3 py-1.5 text-sm font-medium disabled:opacity-50"
+          style={{ borderColor: "var(--color-accent)", color: "var(--color-accent-deep)" }}
+          disabled={chat.isPending || !chatInput.trim()}
+        >
+          Send
+        </button>
+      </form>
+    </div>
+  );
+}
