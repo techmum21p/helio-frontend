@@ -1,11 +1,12 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Map, { Source, Layer, type MapLayerMouseEvent } from "react-map-gl/maplibre";
 import type { MapLibreEvent } from "maplibre-gl";
 import type { MunicipalitySummary } from "@/lib/types";
 import { colorOf } from "@/lib/scoring";
-import { mapStyle, MUNICIPALITY_LAYER_ID } from "./mapStyle";
+import { mapStyle, MUNICIPALITY_LAYER_ID, MUNICIPALITY_LABEL_LAYER_ID, LABEL_SWITCH_ZOOM } from "./mapStyle";
+import { loadProvinces, findProvinceAt, type ProvinceFeatureCollection } from "@/lib/provinces";
 import "maplibre-gl/dist/maplibre-gl.css";
 
 export interface MapPaneProps {
@@ -14,7 +15,36 @@ export interface MapPaneProps {
   compareIds: number[];
   province: string | null;
   onSelect: (id: number) => void;
+  onProvinceDetected: (name: string) => void; // fired when a click lands on the map but not on a municipality dot
   mapRef: React.RefObject<import("maplibre-gl").Map | null>; // exposed so MapOverlay can call map.project()
+}
+
+const ZOOM_OUT_PROVINCE_CAP = 7;
+const TOP_PER_PROVINCE = 3;
+
+function scoreOf(m: MunicipalitySummary): number {
+  return m.final_score ?? m.geo_score ?? 0;
+}
+
+/**
+ * Keeps only the top `TOP_PER_PROVINCE` municipalities per province by
+ * score, always keeping the selected/compared municipalities regardless of
+ * rank so a live selection never disappears on zoom-out.
+ */
+function capTopPerProvince(
+  municipalities: MunicipalitySummary[],
+  selectedId: number | null,
+  compareIds: number[]
+): MunicipalitySummary[] {
+  const sorted = [...municipalities].sort((a, b) => scoreOf(b) - scoreOf(a));
+  const counts = new globalThis.Map<string, number>();
+  return sorted.filter((m) => {
+    if (m.municipality_id === selectedId || compareIds.includes(m.municipality_id)) return true;
+    const count = counts.get(m.province) ?? 0;
+    if (count >= TOP_PER_PROVINCE) return false;
+    counts.set(m.province, count + 1);
+    return true;
+  });
 }
 
 function toFeatureCollection(municipalities: MunicipalitySummary[], province: string | null) {
@@ -27,6 +57,7 @@ function toFeatureCollection(municipalities: MunicipalitySummary[], province: st
         geometry: { type: "Point" as const, coordinates: [m.lon as number, m.lat as number] },
         properties: {
           municipality_id: m.municipality_id,
+          name: m.name,
           score,
           scored: m.final_score != null,
           color: colorOf(m),
@@ -39,19 +70,48 @@ function toFeatureCollection(municipalities: MunicipalitySummary[], province: st
   return { type: "FeatureCollection" as const, features };
 }
 
-// `selectedId` and `compareIds` are part of MapPaneProps for parity with
-// the shared map data flow (page.tsx passes the same state to MapOverlay),
-// but are unused here: selection rings and compare rings are rendered by
-// Task 3's MapOverlay, not by MapPane's GL layers.
-export default function MapPane({ municipalities, province, onSelect, mapRef }: MapPaneProps) {
+export default function MapPane({
+  municipalities,
+  selectedId,
+  compareIds,
+  province,
+  onSelect,
+  onProvinceDetected,
+  mapRef,
+}: MapPaneProps) {
   const plottable = useMemo(
     () => municipalities.filter((m) => m.lat != null && m.lon != null),
     [municipalities]
   );
-  const data = useMemo(
-    () => toFeatureCollection(municipalities, province),
-    [municipalities, province]
+
+  const [zoom, setZoom] = useState(6);
+  const [loadedMap, setLoadedMap] = useState<import("maplibre-gl").Map | null>(null);
+  useEffect(() => {
+    if (!loadedMap) return;
+    function onZoomEnd() {
+      setZoom(loadedMap!.getZoom());
+    }
+    loadedMap.on("zoomend", onZoomEnd);
+    return () => {
+      loadedMap.off("zoomend", onZoomEnd);
+    };
+  }, [loadedMap]);
+
+  const dotSource = useMemo(
+    () => (zoom < ZOOM_OUT_PROVINCE_CAP ? capTopPerProvince(municipalities, selectedId, compareIds) : municipalities),
+    [municipalities, selectedId, compareIds, zoom]
   );
+  const data = useMemo(
+    () => toFeatureCollection(dotSource, province),
+    [dotSource, province]
+  );
+
+  const provincesRef = useRef<ProvinceFeatureCollection | null>(null);
+  useEffect(() => {
+    loadProvinces().then((fc) => {
+      provincesRef.current = fc;
+    });
+  }, []);
 
   const center = plottable.length
     ? {
@@ -63,11 +123,20 @@ export default function MapPane({ municipalities, province, onSelect, mapRef }: 
   function handleClick(e: MapLayerMouseEvent) {
     const feature = e.features?.[0];
     const id = feature?.properties?.municipality_id;
-    if (typeof id === "number") onSelect(id);
+    if (typeof id === "number") {
+      onSelect(id);
+      return;
+    }
+    const provinces = provincesRef.current;
+    if (!provinces) return;
+    const name = findProvinceAt(provinces, e.lngLat.lng, e.lngLat.lat);
+    if (name) onProvinceDetected(name);
   }
 
   function handleLoad(e: MapLibreEvent) {
     mapRef.current = e.target;
+    setZoom(e.target.getZoom());
+    setLoadedMap(e.target as import("maplibre-gl").Map);
   }
 
   return (
@@ -104,6 +173,24 @@ export default function MapPane({ municipalities, province, onSelect, mapRef }: 
               ["get", "color"],
               "#9b9891",
             ],
+          }}
+        />
+        <Layer
+          id={MUNICIPALITY_LABEL_LAYER_ID}
+          type="symbol"
+          minzoom={LABEL_SWITCH_ZOOM}
+          layout={{
+            "text-field": ["get", "name"],
+            "text-font": ["Open Sans Semibold"],
+            "text-size": 11,
+            "text-variable-anchor": ["top", "bottom", "left", "right"],
+            "text-radial-offset": 0.7,
+            "text-justify": "auto",
+          }}
+          paint={{
+            "text-color": "#3c3a35",
+            "text-halo-color": "#ffffff",
+            "text-halo-width": 1.4,
           }}
         />
       </Source>

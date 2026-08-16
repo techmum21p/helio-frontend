@@ -26,7 +26,7 @@ export default function LoadingState() {
 export function ChatBarDisabled() {
   return (
     <div
-      className="fixed inset-x-0 bottom-0 z-40 flex h-11 items-center justify-between border-t bg-white px-4 opacity-45 pointer-events-none"
+      className="fixed bottom-0 left-[352px] right-0 z-40 flex h-11 items-center justify-between border-t bg-white px-4 opacity-45 pointer-events-none"
       style={{ borderColor: "var(--color-hairline)" }}
     >
       <div className="flex items-center gap-2">

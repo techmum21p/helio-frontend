@@ -15,6 +15,7 @@ export interface MunicipalityListProps {
   onSelect: (id: number) => void;
   compareIds: number[];
   onToggleCompare: (id: number) => void;
+  onCompareIdsChange: (ids: number[]) => void; // bulk set, used by Select/Unselect all
   onOpenReport: () => void; // only called when province != null
 }
 
@@ -28,6 +29,7 @@ export default function MunicipalityList({
   onSelect,
   compareIds,
   onToggleCompare,
+  onCompareIdsChange,
   onOpenReport,
 }: MunicipalityListProps) {
   const provinces = useMemo(
@@ -95,15 +97,34 @@ export default function MunicipalityList({
 
       <div className="flex items-center justify-between px-2 pb-1 pt-2 text-xs text-gray-500">
         <span>{filtered.length} municipalities</span>
-        {province != null && (
-          <button
-            type="button"
-            onClick={onOpenReport}
-            className="text-[var(--color-accent-deep)] hover:underline"
-          >
-            Province report ›
-          </button>
-        )}
+        <div className="flex items-center gap-3">
+          {province != null && filtered.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                const filteredIds = filtered.map((m) => m.municipality_id);
+                const allSelected = filteredIds.every((id) => compareIds.includes(id));
+                onCompareIdsChange(
+                  allSelected
+                    ? compareIds.filter((id) => !filteredIds.includes(id))
+                    : Array.from(new Set([...compareIds, ...filteredIds]))
+                );
+              }}
+              className="text-[var(--color-accent-deep)] hover:underline"
+            >
+              {filtered.every((m) => compareIds.includes(m.municipality_id)) ? "Unselect all" : "Select all"}
+            </button>
+          )}
+          {province != null && (
+            <button
+              type="button"
+              onClick={onOpenReport}
+              className="text-[var(--color-accent-deep)] hover:underline"
+            >
+              Province report ›
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto">

@@ -1,8 +1,10 @@
 "use client";
 
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { useProvinceReport } from "@/lib/hooks";
 import { getProvinceReportDownloadUrl } from "@/lib/api";
-import { usePrint } from "@/lib/usePrint";
+import { usePrint, filenameSafe } from "@/lib/usePrint";
 import DialogShell from "./DialogShell";
 
 export interface ReportDialogProps {
@@ -15,7 +17,10 @@ const PRINT_TARGET_ID = "report-dialog";
 
 export default function ReportDialog({ open, onClose, province }: ReportDialogProps) {
   const { data, isLoading, isError } = useProvinceReport(open ? province : null);
-  const print = usePrint(PRINT_TARGET_ID);
+  const print = usePrint(
+    PRINT_TARGET_ID,
+    () => `${filenameSafe(province ?? "Philippines")}_Solar_Opportunity_Report`
+  );
 
   return (
     <DialogShell
@@ -59,7 +64,9 @@ export default function ReportDialog({ open, onClose, province }: ReportDialogPr
         {isLoading && <p className="text-sm text-gray-500">Loading report…</p>}
         {isError && <p className="text-sm text-red-600">Failed to load report.</p>}
         {!isLoading && !isError && data && (
-          <pre className="whitespace-pre-wrap font-[inherit] text-sm">{data.markdown}</pre>
+          <div className="prose prose-sm max-w-none text-[14.5px] leading-normal">
+            <ReactMarkdown remarkPlugins={[remarkGfm]}>{data.markdown}</ReactMarkdown>
+          </div>
         )}
       </div>
     </DialogShell>

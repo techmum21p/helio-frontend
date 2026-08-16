@@ -2,8 +2,10 @@
 
 import { useState, type FormEvent, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { useChat } from "@/lib/hooks";
-import { usePrint } from "@/lib/usePrint";
+import { usePrint, filenameSafe } from "@/lib/usePrint";
 import type { ChatMessage, MunicipalitySummary } from "@/lib/types";
 
 export interface ChatDrawerProps {
@@ -11,6 +13,14 @@ export interface ChatDrawerProps {
   onToggle: () => void;
   compareIds: number[];
   municipalities: MunicipalitySummary[]; // for building the "Compare X, Y" chip label and name-matching hints
+  province: string | null; // for the exported PDF's filename
+}
+
+function chatExportFilename(province: string | null): string {
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}`;
+  return `${filenameSafe(province ?? "Philippines")}_Helio_Chat_${stamp}`;
 }
 
 const PRINT_TARGET_ID = "chat-drawer";
@@ -31,19 +41,25 @@ function splitSources(content: string): { body: string; sources: string | null }
   return { body: rest, sources };
 }
 
-function compareLabel(municipalities: MunicipalitySummary[], compareIds: number[]): string {
-  const names = compareIds
+function compareNames(municipalities: MunicipalitySummary[], compareIds: number[]): string[] {
+  return compareIds
     .map((id) => municipalities.find((m) => m.municipality_id === id)?.name)
     .filter((n): n is string => Boolean(n));
+}
+
+// Chip label only — truncated for display. The actual message sent to the
+// backend must list every name (see sendMessage's onClick below); Helio
+// can't resolve a truncated "+N more" placeholder.
+function compareLabel(names: string[]): string {
   if (names.length <= 2) return names.join(", ");
   return `${names.slice(0, 2).join(", ")}, +${names.length - 2} more`;
 }
 
-export default function ChatDrawer({ open, onToggle, compareIds, municipalities }: ChatDrawerProps) {
+export default function ChatDrawer({ open, onToggle, compareIds, municipalities, province }: ChatDrawerProps) {
   const [msgs, setMsgs] = useState<ChatMessage[]>([]);
   const [chatInput, setChatInput] = useState("");
   const chat = useChat();
-  const print = usePrint(PRINT_TARGET_ID);
+  const print = usePrint(PRINT_TARGET_ID, () => chatExportFilename(province));
 
   function sendMessage(text: string) {
     const message = text.trim();
@@ -90,7 +106,7 @@ export default function ChatDrawer({ open, onToggle, compareIds, municipalities 
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") onToggle();
         }}
-        className="fixed inset-x-0 bottom-0 z-40 flex h-11 cursor-pointer items-center justify-between border-t bg-white px-4"
+        className="fixed bottom-0 left-[352px] right-0 z-40 flex h-11 cursor-pointer items-center justify-between border-t bg-white px-4"
         style={{ borderColor: "var(--color-hairline)" }}
       >
         <div className="flex items-center gap-2">
@@ -110,7 +126,7 @@ export default function ChatDrawer({ open, onToggle, compareIds, municipalities 
     <div
       id="chat-drawer"
       data-print-root="chat-drawer"
-      className="fixed inset-x-0 bottom-0 z-40 flex flex-col bg-white"
+      className="fixed bottom-0 left-[352px] right-0 z-40 flex flex-col bg-white"
       style={{
         height: "min(365px, 55vh)",
         borderTop: "2px solid var(--color-panel-dark)",
@@ -129,7 +145,7 @@ export default function ChatDrawer({ open, onToggle, compareIds, municipalities 
             Answers cite cached scores only — no live fetches
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 print:hidden">
           {msgs.length > 0 && (
             <button
               type="button"
@@ -164,11 +180,11 @@ export default function ChatDrawer({ open, onToggle, compareIds, municipalities 
             {hasCompare && (
               <button
                 type="button"
-                onClick={() => sendMessage(`Compare ${compareLabel(municipalities, compareIds)}`)}
+                onClick={() => sendMessage(`Compare ${compareNames(municipalities, compareIds).join(", ")}`)}
                 className="rounded-full border px-3 py-1 text-[12px] font-medium"
                 style={{ borderColor: "var(--color-accent)", color: "var(--color-accent-deep)" }}
               >
-                Compare {compareLabel(municipalities, compareIds)}
+                Compare {compareLabel(compareNames(municipalities, compareIds))}
               </button>
             )}
           </div>
@@ -179,7 +195,7 @@ export default function ChatDrawer({ open, onToggle, compareIds, municipalities 
             return (
               <div key={i} className="flex justify-end">
                 <div
-                  className="rounded border px-3 py-1.5 text-sm"
+                  className="rounded border px-3 py-1.5 text-[14.5px]"
                   style={{ maxWidth: "52%", background: "var(--color-neutral-100, #f5f5f4)", borderColor: "var(--color-hairline)" }}
                 >
                   {msg.content}
@@ -196,7 +212,9 @@ export default function ChatDrawer({ open, onToggle, compareIds, municipalities 
               >
                 HELIO
               </span>
-              <p className="text-justify text-sm">{body}</p>
+              <div className="prose prose-sm max-w-none text-[14.5px] leading-normal">
+                <ReactMarkdown remarkPlugins={[remarkGfm]}>{body}</ReactMarkdown>
+              </div>
               {sources && <p className="mt-1 text-[11px] text-gray-500">{sources}</p>}
             </div>
           );
@@ -216,7 +234,7 @@ export default function ChatDrawer({ open, onToggle, compareIds, municipalities 
       {/* Input row */}
       <form
         onSubmit={handleSubmit}
-        className="flex gap-2 border-t px-4 py-2"
+        className="flex gap-2 border-t px-4 py-2 print:hidden"
         style={{ borderColor: "var(--color-hairline)" }}
       >
         <input

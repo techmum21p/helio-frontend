@@ -1,59 +1,60 @@
 import type { StyleSpecification } from "maplibre-gl";
 
 /**
- * Reduced MapLibre style built on the same free Carto vector source the app
- * already used via the Positron basemap
- * (https://basemaps.cartocdn.com/gl/positron-gl-style/style.json). That
- * style's `sources.carto` is a vector source
- * (https://tiles.basemaps.cartocdn.com/vector/carto.streets/v1/tiles.json)
- * with source-layers including `landcover` (fill) and `boundary` (line,
- * `admin_level: 2` = country boundaries). We reference the same source but
- * replace the layers array with a minimal, restyled set matching the
- * design tokens: background, land fill, boundary line only — no labels,
- * roads, POIs, buildings, or admin-boundary fills.
+ * Flat, PH-only basemap: no vector tile source, no other countries, no
+ * admin boundary lines. Land is the local `/ph-provinces.geojson` (82
+ * province polygons dissolved visually into one flat fill by using a
+ * single paint color) — nothing exists outside that geometry, so nothing
+ * else can render.
  */
 export const MUNICIPALITY_LAYER_ID = "municipalities-circles";
+export const MUNICIPALITY_LABEL_LAYER_ID = "municipalities-labels";
+export const PROVINCE_FILL_LAYER_ID = "provinces-fill";
+export const PROVINCE_LABEL_LAYER_ID = "provinces-labels";
+
+// Below this zoom the country is too dense to label individual
+// municipalities legibly, so province names carry the map instead; above
+// it, province names give way to municipality names.
+export const LABEL_SWITCH_ZOOM = 8;
 
 export const mapStyle: StyleSpecification = {
   version: 8,
   name: "Helio Atlas",
+  glyphs: "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf",
   sources: {
-    carto: {
-      type: "vector",
-      url: "https://tiles.basemaps.cartocdn.com/vector/carto.streets/v1/tiles.json",
+    provinces: {
+      type: "geojson",
+      data: "/ph-provinces.geojson",
     },
   },
   layers: [
     {
-      // In the OpenMapTiles schema, land IS the background — there is no
-      // land polygon layer — so this is the land fill, not water/ground.
       id: "background",
       type: "background",
-      paint: { "background-color": "#e3dfd6" },
+      paint: { "background-color": "#f0eeea" },
     },
     {
-      id: "land",
+      id: PROVINCE_FILL_LAYER_ID,
       type: "fill",
-      source: "carto",
-      "source-layer": "landcover",
+      source: "provinces",
       paint: { "fill-color": "#e3dfd6" },
     },
     {
-      // Real water fill, drawn on top of the land background so the
-      // coastline actually shows up.
-      id: "water",
-      type: "fill",
-      source: "carto",
-      "source-layer": "water",
-      paint: { "fill-color": "#f0eeea" },
-    },
-    {
-      id: "boundary",
-      type: "line",
-      source: "carto",
-      "source-layer": "boundary",
-      filter: ["==", "admin_level", 2],
-      paint: { "line-color": "#bcb5a8", "line-width": 0.75 },
+      id: PROVINCE_LABEL_LAYER_ID,
+      type: "symbol",
+      source: "provinces",
+      maxzoom: LABEL_SWITCH_ZOOM,
+      layout: {
+        "text-field": ["get", "PROVINCE"],
+        "text-font": ["Open Sans Semibold"],
+        "text-size": 11,
+        "text-letter-spacing": 0.02,
+      },
+      paint: {
+        "text-color": "#8a8478",
+        "text-halo-color": "#f0eeea",
+        "text-halo-width": 1.2,
+      },
     },
   ],
 };

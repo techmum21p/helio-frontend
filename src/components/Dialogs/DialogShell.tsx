@@ -54,8 +54,8 @@ export default function DialogShell({
         )}
         <h2 className="text-[30px] font-medium">{title}</h2>
         <div className="mt-4">{children}</div>
-        <div className="my-5 border-t" style={{ borderColor: "var(--color-hairline)" }} />
-        <div className="flex items-center justify-end gap-3">{footer}</div>
+        <div className="my-5 border-t print:hidden" style={{ borderColor: "var(--color-hairline)" }} />
+        <div className="flex items-center justify-end gap-3 print:hidden">{footer}</div>
       </div>
     </div>,
     document.body
