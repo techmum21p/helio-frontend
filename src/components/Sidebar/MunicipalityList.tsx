@@ -163,7 +163,7 @@ export default function MunicipalityList({
                 {m.final_score != null ? m.final_score.toFixed(3) : "—"}
               </span>
 
-              <TierTag finalScore={m.final_score} />
+              <TierTag rawTier={m.tier} />
             </div>
           );
         })}

@@ -296,7 +296,7 @@ function HoverTooltip({
 }) {
   const { municipality, x, y } = hover;
   const flip = x > containerWidth * 0.7;
-  const tier = tierOf(municipality.final_score);
+  const tier = tierOf(municipality.tier);
   const score = scoreOf(municipality);
 
   return (

@@ -36,7 +36,7 @@ export default function DetailPanel({
         <p className="text-[10px] uppercase tracking-wide text-gray-500">
           {detail.province} · {detail.income_class ?? "Income class unknown"}
         </p>
-        <TierTag finalScore={detail.final_score} />
+        <TierTag rawTier={detail.tier} />
       </div>
 
       <div className="mt-4 grid grid-cols-2 divide-x divide-y divide-[var(--color-hairline)] border border-[var(--color-hairline)]">

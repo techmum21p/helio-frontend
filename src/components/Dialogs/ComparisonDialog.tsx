@@ -67,7 +67,7 @@ export default function ComparisonDialog({ open, onClose, municipalities }: Comp
             <p className="truncate font-medium">{m.name}</p>
             <p className="truncate text-[11px] text-gray-500">{m.province}</p>
             <div className="mt-1.5">
-              <TierTag finalScore={m.final_score} />
+              <TierTag rawTier={m.tier} />
             </div>
             <div className="mt-3 space-y-1">
               {ROWS.map((row) => (

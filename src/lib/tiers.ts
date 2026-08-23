@@ -28,9 +28,13 @@ export const TIER_THRESHOLD_LABEL: Record<Tier, string> = {
   unscored: "Not yet assessed",
 };
 
-export function tierOf(finalScore: number | null): Tier {
-  if (finalScore == null) return "unscored";
-  if (finalScore >= 0.65) return "high";
-  if (finalScore >= 0.35) return "medium";
-  return "low";
+/** Normalizes the backend's stored tier ("HIGH"/"MEDIUM"/"LOW") — the backend
+ * (app/services/synthesis.py::tier_of) is the single source of truth for
+ * classifying final_score into a tier; the frontend never recomputes it. */
+export function tierOf(tier: string | null): Tier {
+  const normalized = tier?.toLowerCase();
+  if (normalized === "high" || normalized === "medium" || normalized === "low") {
+    return normalized;
+  }
+  return "unscored";
 }
