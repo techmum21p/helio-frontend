@@ -6,6 +6,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useChat } from "@/lib/hooks";
 import { usePrint, filenameSafe } from "@/lib/usePrint";
+import { getConversationId, resetConversationId } from "@/lib/conversation";
 import { useResizable } from "@/hooks/useResizable";
 import type { ChatMessage, MunicipalitySummary } from "@/lib/types";
 
@@ -77,6 +78,7 @@ export default function ChatDrawer({ open, onToggle, compareIds, municipalities,
 
   function newChat() {
     chatGeneration.current += 1;
+    resetConversationId();
     setMsgs([]);
     setChatInput("");
   }
@@ -89,7 +91,7 @@ export default function ChatDrawer({ open, onToggle, compareIds, municipalities,
     setMsgs([...priorHistory, { role: "user", content: message }]);
     setChatInput("");
     chat.mutate(
-      { message, history: priorHistory },
+      { message, conversation_id: getConversationId() },
       {
         onSuccess: (res) => {
           if (chatGeneration.current === generation) setMsgs(res.history);
