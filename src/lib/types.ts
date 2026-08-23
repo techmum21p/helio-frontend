@@ -73,3 +73,7 @@ export interface ChatResponse {
   reply: string;
   history: ChatMessage[];
 }
+
+export interface ChatHistoryResponse {
+  history: ChatMessage[];
+}

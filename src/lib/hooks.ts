@@ -6,6 +6,7 @@ import {
   getScoreBreakdown,
   getProvinceReport,
   postChat,
+  getChatHistory,
 } from "./api";
 import type { MunicipalitySummary } from "./types";
 
@@ -106,5 +107,13 @@ export function useChat() {
   return useMutation({
     mutationFn: (payload: { message: string; conversation_id: string }) =>
       postChat({ message: payload.message, conversation_id: payload.conversation_id }),
+  });
+}
+
+export function useChatHistory(conversationId: string | null) {
+  return useQuery({
+    queryKey: ["chat-history", conversationId],
+    queryFn: () => getChatHistory(conversationId as string),
+    enabled: conversationId != null,
   });
 }

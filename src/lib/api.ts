@@ -4,6 +4,7 @@ import type {
   ProvinceReport,
   ChatRequest,
   ChatResponse,
+  ChatHistoryResponse,
 } from "./types";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL;
@@ -51,4 +52,8 @@ export async function postChat(payload: ChatRequest): Promise<ChatResponse> {
     throw new Error(`POST /chat failed: ${res.status}`);
   }
   return res.json() as Promise<ChatResponse>;
+}
+
+export function getChatHistory(conversationId: string): Promise<ChatHistoryResponse> {
+  return getJson(`/chat/${encodeURIComponent(conversationId)}`);
 }

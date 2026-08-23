@@ -1,10 +1,10 @@
 "use client";
 
-import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { useChat } from "@/lib/hooks";
+import { useChat, useChatHistory } from "@/lib/hooks";
 import { usePrint, filenameSafe } from "@/lib/usePrint";
 import { getConversationId, resetConversationId } from "@/lib/conversation";
 import { useResizable } from "@/hooks/useResizable";
@@ -61,7 +61,14 @@ function compareLabel(names: string[]): string {
 export default function ChatDrawer({ open, onToggle, compareIds, municipalities, province, sidebarWidth }: ChatDrawerProps) {
   const [msgs, setMsgs] = useState<ChatMessage[]>([]);
   const [chatInput, setChatInput] = useState("");
+  const [conversationId, setConversationId] = useState(() => getConversationId());
   const chat = useChat();
+  const history = useChatHistory(conversationId);
+  useEffect(() => {
+    if (history.data && history.data.history.length > 0) {
+      setMsgs(history.data.history);
+    }
+  }, [history.data]);
   const print = usePrint(PRINT_TARGET_ID, () => chatExportFilename(province));
   const { size: chatHeight, startDrag: startChatDrag } = useResizable({
     axis: "y",
@@ -78,7 +85,7 @@ export default function ChatDrawer({ open, onToggle, compareIds, municipalities,
 
   function newChat() {
     chatGeneration.current += 1;
-    resetConversationId();
+    setConversationId(resetConversationId());
     setMsgs([]);
     setChatInput("");
   }
@@ -91,7 +98,7 @@ export default function ChatDrawer({ open, onToggle, compareIds, municipalities,
     setMsgs([...priorHistory, { role: "user", content: message }]);
     setChatInput("");
     chat.mutate(
-      { message, conversation_id: getConversationId() },
+      { message, conversation_id: conversationId },
       {
         onSuccess: (res) => {
           if (chatGeneration.current === generation) setMsgs(res.history);
