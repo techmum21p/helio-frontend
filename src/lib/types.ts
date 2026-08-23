@@ -66,8 +66,7 @@ export interface ChatMessage {
 
 export interface ChatRequest {
   message: string;
-  history: ChatMessage[];
-  run_id?: string;
+  conversation_id: string;
 }
 
 export interface ChatResponse {

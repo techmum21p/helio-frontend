@@ -7,7 +7,7 @@ import {
   getProvinceReport,
   postChat,
 } from "./api";
-import type { ChatMessage, MunicipalitySummary } from "./types";
+import type { MunicipalitySummary } from "./types";
 
 export function useMunicipalities() {
   return useQuery({
@@ -104,7 +104,7 @@ export function useProvinceReport(province: string | null) {
 
 export function useChat() {
   return useMutation({
-    mutationFn: (payload: { message: string; history: ChatMessage[] }) =>
-      postChat({ message: payload.message, history: payload.history, run_id: "" }),
+    mutationFn: (payload: { message: string; conversation_id: string }) =>
+      postChat({ message: payload.message, conversation_id: payload.conversation_id }),
   });
 }
