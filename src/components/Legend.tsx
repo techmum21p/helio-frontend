@@ -1,17 +1,20 @@
-import { TIER_COLORS, TIER_LABELS, type Tier } from "@/lib/scoring";
+import { TIER_FILL, TIER_LABEL, TIER_THRESHOLD_LABEL, type Tier } from "@/lib/tiers";
+
+const TIERS: Tier[] = ["high", "medium", "low", "unscored"];
 
 export default function Legend() {
-  const tiers = Object.keys(TIER_LABELS) as Tier[];
   return (
-    <div className="mb-2 flex flex-wrap items-center gap-4 text-sm">
-      <span className="font-medium">Solar Opportunity Score:</span>
-      {tiers.map((tier) => (
-        <span key={tier} className="inline-flex items-center gap-1.5">
+    <div className="flex flex-wrap items-center gap-4">
+      {TIERS.map((tier) => (
+        <span key={tier} className="inline-flex items-center gap-1.5 text-[10px] leading-none sm:text-[11px]">
           <span
-            className="inline-block h-3 w-3 rounded-full"
-            style={{ backgroundColor: TIER_COLORS[tier] }}
+            className="inline-block rounded-full"
+            style={{ width: 9, height: 9, backgroundColor: TIER_FILL[tier] }}
           />
-          {TIER_LABELS[tier]}
+          <span className="text-neutral-600">
+            {TIER_LABEL[tier]}
+            {TIER_THRESHOLD_LABEL[tier] !== TIER_LABEL[tier] ? ` ${TIER_THRESHOLD_LABEL[tier]}` : ""}
+          </span>
         </span>
       ))}
     </div>

@@ -1,0 +1,304 @@
+"use client";
+
+import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { createPortal } from "react-dom";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import { useChat } from "@/lib/hooks";
+import { usePrint, filenameSafe } from "@/lib/usePrint";
+import { useResizable } from "@/hooks/useResizable";
+import type { ChatMessage, MunicipalitySummary } from "@/lib/types";
+
+export interface ChatDrawerProps {
+  open: boolean;
+  onToggle: () => void;
+  compareIds: number[];
+  municipalities: MunicipalitySummary[]; // for building the "Compare X, Y" chip label and name-matching hints
+  province: string | null; // for the exported PDF's filename
+  sidebarWidth: number; // kept in sync with the <aside>'s resizable width
+}
+
+function chatExportFilename(province: string | null): string {
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}`;
+  return `${filenameSafe(province ?? "Philippines")}_Helio_Chat_${stamp}`;
+}
+
+const PRINT_TARGET_ID = "chat-drawer";
+
+const SUGGESTIONS = [
+  "Top opportunities in Cebu",
+  "Compare high-tier municipalities",
+  "What drives the geo score?",
+  "Municipalities with low web presence",
+];
+
+function splitSources(content: string): { body: string; sources: string | null } {
+  const lines = content.split("\n");
+  const sourceIdx = lines.findIndex((line) => /^sources:/i.test(line.trim()));
+  if (sourceIdx === -1) return { body: content, sources: null };
+  const sources = lines[sourceIdx];
+  const rest = lines.filter((_, i) => i !== sourceIdx).join("\n").trim();
+  return { body: rest, sources };
+}
+
+function compareNames(municipalities: MunicipalitySummary[], compareIds: number[]): string[] {
+  return compareIds
+    .map((id) => municipalities.find((m) => m.municipality_id === id)?.name)
+    .filter((n): n is string => Boolean(n));
+}
+
+// Chip label only — truncated for display. The actual message sent to the
+// backend must list every name (see sendMessage's onClick below); Helio
+// can't resolve a truncated "+N more" placeholder.
+function compareLabel(names: string[]): string {
+  if (names.length <= 2) return names.join(", ");
+  return `${names.slice(0, 2).join(", ")}, +${names.length - 2} more`;
+}
+
+export default function ChatDrawer({ open, onToggle, compareIds, municipalities, province, sidebarWidth }: ChatDrawerProps) {
+  const [msgs, setMsgs] = useState<ChatMessage[]>([]);
+  const [chatInput, setChatInput] = useState("");
+  const chat = useChat();
+  const print = usePrint(PRINT_TARGET_ID, () => chatExportFilename(province));
+  const { size: chatHeight, startDrag: startChatDrag } = useResizable({
+    axis: "y",
+    defaultSize: 365,
+    min: 200,
+    max: 700,
+    storageKey: "helio:chatHeight",
+    invert: true, // dragging the top edge up should grow the drawer
+  });
+
+  // Bumped on "New chat" so a reply that was still in flight can't land
+  // late and repopulate a conversation the user already cleared.
+  const chatGeneration = useRef(0);
+
+  function newChat() {
+    chatGeneration.current += 1;
+    setMsgs([]);
+    setChatInput("");
+  }
+
+  function sendMessage(text: string) {
+    const message = text.trim();
+    if (!message) return;
+    const priorHistory = msgs;
+    const generation = chatGeneration.current;
+    setMsgs([...priorHistory, { role: "user", content: message }]);
+    setChatInput("");
+    chat.mutate(
+      { message, history: priorHistory },
+      {
+        onSuccess: (res) => {
+          if (chatGeneration.current === generation) setMsgs(res.history);
+        },
+        onError: () => {
+          if (chatGeneration.current === generation) setMsgs(priorHistory);
+        },
+      }
+    );
+  }
+
+  function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    sendMessage(chatInput);
+  }
+
+  function handleKeyDown(e: KeyboardEvent<HTMLInputElement>) {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      sendMessage(chatInput);
+    }
+  }
+
+  const hasCompare = compareIds.length >= 2;
+  const hint = hasCompare
+    ? `Compare ${compareIds.length} municipalities?`
+    : "Ask about solar opportunities…";
+
+  if (typeof document === "undefined") return null;
+
+  if (!open) {
+    return createPortal(
+      <div
+        id="chat-drawer"
+        data-print-root="chat-drawer"
+        role="button"
+        tabIndex={0}
+        onClick={onToggle}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") onToggle();
+        }}
+        className="fixed bottom-0 right-0 z-40 flex h-11 cursor-pointer items-center justify-between border-t bg-white px-4"
+        style={{ left: sidebarWidth, borderColor: "var(--color-hairline)" }}
+      >
+        <div className="flex items-center gap-2">
+          <span style={{ color: "#2f5a40" }}>★</span>
+          <span className="font-semibold" style={{ color: "#2f5a40", fontWeight: 600 }}>
+            Ask Helio
+          </span>
+          <span className="text-[13px] text-gray-500">{hint}</span>
+        </div>
+        <span className="text-gray-500">⌃</span>
+      </div>,
+      document.body
+    );
+  }
+
+  return createPortal(
+    <div
+      id="chat-drawer"
+      data-print-root="chat-drawer"
+      className="fixed bottom-0 right-0 z-40 flex flex-col bg-white"
+      style={{
+        left: sidebarWidth,
+        height: chatHeight,
+        borderTop: "2px solid var(--color-panel-dark)",
+      }}
+    >
+      <div
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label="Resize chat"
+        onPointerDown={startChatDrag}
+        className="absolute -top-1 left-0 right-0 z-10 h-2 cursor-row-resize touch-none print:hidden"
+      />
+      {/* Header */}
+      <div
+        className="flex items-center justify-between border-b px-4 py-2"
+        style={{ borderColor: "var(--color-hairline)" }}
+      >
+        <div>
+          <span className="font-semibold" style={{ color: "#2f5a40", fontWeight: 600 }}>
+            Ask Helio
+          </span>
+          <p className="text-[11px] text-gray-500">
+            Answers cite cached scores only — no live fetches
+          </p>
+        </div>
+        <div className="flex items-center gap-3 print:hidden">
+          {msgs.length > 0 && (
+            <button
+              type="button"
+              onClick={newChat}
+              className="text-[12px] font-medium"
+              style={{ color: "var(--color-accent-deep)" }}
+            >
+              New chat
+            </button>
+          )}
+          {msgs.length > 0 && (
+            <button
+              type="button"
+              onClick={print}
+              className="text-[12px] font-medium"
+              style={{ color: "var(--color-accent-deep)" }}
+            >
+              Export PDF
+            </button>
+          )}
+          <button type="button" onClick={onToggle} className="text-gray-500" aria-label="Collapse chat">
+            ⌄
+          </button>
+        </div>
+      </div>
+
+      {/* Messages */}
+      <div className="flex-1 space-y-3 overflow-y-auto px-4 py-3">
+        {msgs.length === 0 && (
+          <div className="flex flex-wrap gap-2">
+            {SUGGESTIONS.map((s) => (
+              <button
+                key={s}
+                type="button"
+                onClick={() => setChatInput(s)}
+                className="rounded-full border px-3 py-1 text-[12px]"
+                style={{ borderColor: "var(--color-hairline)" }}
+              >
+                {s}
+              </button>
+            ))}
+            {hasCompare && (
+              <button
+                type="button"
+                onClick={() => sendMessage(`Compare ${compareNames(municipalities, compareIds).join(", ")}`)}
+                className="rounded-full border px-3 py-1 text-[12px] font-medium"
+                style={{ borderColor: "var(--color-accent)", color: "var(--color-accent-deep)" }}
+              >
+                Compare {compareLabel(compareNames(municipalities, compareIds))}
+              </button>
+            )}
+          </div>
+        )}
+
+        {msgs.map((msg, i) => {
+          if (msg.role === "user") {
+            return (
+              <div key={i} className="flex justify-end">
+                <div
+                  className="rounded border px-3 py-1.5 text-[14.5px]"
+                  style={{ maxWidth: "52%", background: "var(--color-neutral-100, #f5f5f4)", borderColor: "var(--color-hairline)" }}
+                >
+                  {msg.content}
+                </div>
+              </div>
+            );
+          }
+          const { body, sources } = splitSources(msg.content);
+          return (
+            <div key={i} className="flex flex-col items-start">
+              <span
+                className="text-[10px] font-semibold uppercase tracking-wide"
+                style={{ color: "var(--color-accent-deep)", fontVariant: "small-caps" }}
+              >
+                HELIO
+              </span>
+              <div className="prose prose-sm max-w-none text-[14.5px] leading-normal">
+                <ReactMarkdown remarkPlugins={[remarkGfm]}>{body}</ReactMarkdown>
+              </div>
+              {sources && <p className="mt-1 text-[11px] text-gray-500">{sources}</p>}
+            </div>
+          );
+        })}
+
+        {chat.isPending && (
+          <div className="flex items-center gap-2 text-[12px] text-gray-500">
+            <span className="h-2 w-2 animate-pulse rounded-full bg-gray-400" />
+            Thinking…
+          </div>
+        )}
+        {chat.isError && (
+          <p className="text-sm text-red-600">Failed to send — try again.</p>
+        )}
+      </div>
+
+      {/* Input row */}
+      <form
+        onSubmit={handleSubmit}
+        className="flex gap-2 border-t px-4 py-2 print:hidden"
+        style={{ borderColor: "var(--color-hairline)" }}
+      >
+        <input
+          className="flex-1 rounded border px-2 py-1.5 text-sm"
+          style={{ borderColor: "var(--color-hairline)" }}
+          placeholder="Ask about any municipality…"
+          value={chatInput}
+          onChange={(e) => setChatInput(e.target.value)}
+          onKeyDown={handleKeyDown}
+          disabled={chat.isPending}
+        />
+        <button
+          type="submit"
+          className="rounded border px-3 py-1.5 text-sm font-medium disabled:opacity-50"
+          style={{ borderColor: "var(--color-accent)", color: "var(--color-accent-deep)" }}
+          disabled={chat.isPending || !chatInput.trim()}
+        >
+          Send
+        </button>
+      </form>
+    </div>,
+    document.body
+  );
+}
