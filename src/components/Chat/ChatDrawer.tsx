@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -64,11 +64,7 @@ export default function ChatDrawer({ open, onToggle, compareIds, municipalities,
   const [conversationId, setConversationId] = useState(() => getConversationId());
   const chat = useChat();
   const history = useChatHistory(conversationId);
-  useEffect(() => {
-    if (history.data && history.data.history.length > 0) {
-      setMsgs((prev) => (prev.length === 0 ? history.data!.history : prev));
-    }
-  }, [history.data]);
+  const shown = msgs.length > 0 ? msgs : (history.data?.history ?? []);
   const print = usePrint(PRINT_TARGET_ID, () => chatExportFilename(province));
   const { size: chatHeight, startDrag: startChatDrag } = useResizable({
     axis: "y",
@@ -188,7 +184,7 @@ export default function ChatDrawer({ open, onToggle, compareIds, municipalities,
           </p>
         </div>
         <div className="flex items-center gap-3 print:hidden">
-          {msgs.length > 0 && (
+          {shown.length > 0 && (
             <button
               type="button"
               onClick={newChat}
@@ -198,7 +194,7 @@ export default function ChatDrawer({ open, onToggle, compareIds, municipalities,
               New chat
             </button>
           )}
-          {msgs.length > 0 && (
+          {shown.length > 0 && (
             <button
               type="button"
               onClick={print}
@@ -216,7 +212,7 @@ export default function ChatDrawer({ open, onToggle, compareIds, municipalities,
 
       {/* Messages */}
       <div className="flex-1 space-y-3 overflow-y-auto px-4 py-3">
-        {msgs.length === 0 && (
+        {shown.length === 0 && (
           <div className="flex flex-wrap gap-2">
             {SUGGESTIONS.map((s) => (
               <button
@@ -242,7 +238,7 @@ export default function ChatDrawer({ open, onToggle, compareIds, municipalities,
           </div>
         )}
 
-        {msgs.map((msg, i) => {
+        {shown.map((msg, i) => {
           if (msg.role === "user") {
             return (
               <div key={i} className="flex justify-end">
