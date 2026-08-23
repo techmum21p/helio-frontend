@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { cormorantGaramond } from "@/lib/fonts";
 import { Logo } from "@/components/icons";
 
@@ -85,7 +86,10 @@ export default function LoginPage() {
         </div>
 
         <p className="m-0 text-[10px]" style={{ color: "rgba(236,234,229,.45)" }}>
-          Geometry © Natural Earth · Helio v0.4
+          Geometry © Natural Earth · Helio v0.4 ·{" "}
+          <Link href="/about" className="underline underline-offset-4">
+            About Helio
+          </Link>
         </p>
       </div>
 

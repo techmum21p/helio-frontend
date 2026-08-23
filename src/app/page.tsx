@@ -15,10 +15,18 @@ import ReportDialog from "@/components/Dialogs/ReportDialog";
 import ChatDrawer from "@/components/Chat/ChatDrawer";
 import LoadingState, { ChatBarDisabled } from "@/components/LoadingState";
 import { useMunicipalities, useReassessProvince } from "@/lib/hooks";
+import { useResizable } from "@/hooks/useResizable";
 
 type Pane = "list" | "detail" | "breakdown";
 
 export default function Page() {
+  const { size: sidebarWidth, startDrag: startSidebarDrag } = useResizable({
+    axis: "x",
+    defaultSize: 352,
+    min: 280,
+    max: 560,
+    storageKey: "helio:sidebarWidth",
+  });
   const { data: municipalities, isLoading, isError, refetch: refetchMunicipalities } = useMunicipalities();
   const [search, setSearch] = useState("");
   const [province, setProvince] = useState<string | null>(null);
@@ -109,7 +117,10 @@ export default function Page() {
     <div className="flex h-screen flex-col">
       <Header />
       <div className="flex flex-1 overflow-hidden">
-        <aside className="flex w-[352px] flex-col border-r border-[var(--color-hairline)] px-[22px] py-[18px]">
+        <aside
+          className="relative flex flex-col border-r border-[var(--color-hairline)] px-[22px] py-[18px]"
+          style={{ width: sidebarWidth }}
+        >
           {!loaded ? (
             <LoadingState />
           ) : (
@@ -158,6 +169,13 @@ export default function Page() {
               />
             </>
           )}
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize sidebar"
+            onPointerDown={startSidebarDrag}
+            className="absolute -right-1 top-0 h-full w-2 cursor-col-resize touch-none"
+          />
         </aside>
         <div className="relative mb-11 flex-1 bg-[var(--color-map-ground)]">
           {loaded && (
@@ -192,6 +210,7 @@ export default function Page() {
           compareIds={compareIds}
           municipalities={municipalities}
           province={province}
+          sidebarWidth={sidebarWidth}
         />
       )}
       {loaded && (

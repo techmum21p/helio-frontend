@@ -1,11 +1,12 @@
 "use client";
 
-import { useState, type FormEvent, type KeyboardEvent } from "react";
+import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useChat } from "@/lib/hooks";
 import { usePrint, filenameSafe } from "@/lib/usePrint";
+import { useResizable } from "@/hooks/useResizable";
 import type { ChatMessage, MunicipalitySummary } from "@/lib/types";
 
 export interface ChatDrawerProps {
@@ -14,6 +15,7 @@ export interface ChatDrawerProps {
   compareIds: number[];
   municipalities: MunicipalitySummary[]; // for building the "Compare X, Y" chip label and name-matching hints
   province: string | null; // for the exported PDF's filename
+  sidebarWidth: number; // kept in sync with the <aside>'s resizable width
 }
 
 function chatExportFilename(province: string | null): string {
@@ -55,23 +57,46 @@ function compareLabel(names: string[]): string {
   return `${names.slice(0, 2).join(", ")}, +${names.length - 2} more`;
 }
 
-export default function ChatDrawer({ open, onToggle, compareIds, municipalities, province }: ChatDrawerProps) {
+export default function ChatDrawer({ open, onToggle, compareIds, municipalities, province, sidebarWidth }: ChatDrawerProps) {
   const [msgs, setMsgs] = useState<ChatMessage[]>([]);
   const [chatInput, setChatInput] = useState("");
   const chat = useChat();
   const print = usePrint(PRINT_TARGET_ID, () => chatExportFilename(province));
+  const { size: chatHeight, startDrag: startChatDrag } = useResizable({
+    axis: "y",
+    defaultSize: 365,
+    min: 200,
+    max: 700,
+    storageKey: "helio:chatHeight",
+    invert: true, // dragging the top edge up should grow the drawer
+  });
+
+  // Bumped on "New chat" so a reply that was still in flight can't land
+  // late and repopulate a conversation the user already cleared.
+  const chatGeneration = useRef(0);
+
+  function newChat() {
+    chatGeneration.current += 1;
+    setMsgs([]);
+    setChatInput("");
+  }
 
   function sendMessage(text: string) {
     const message = text.trim();
     if (!message) return;
     const priorHistory = msgs;
+    const generation = chatGeneration.current;
     setMsgs([...priorHistory, { role: "user", content: message }]);
     setChatInput("");
     chat.mutate(
       { message, history: priorHistory },
       {
-        onSuccess: (res) => setMsgs(res.history),
-        onError: () => setMsgs(priorHistory),
+        onSuccess: (res) => {
+          if (chatGeneration.current === generation) setMsgs(res.history);
+        },
+        onError: () => {
+          if (chatGeneration.current === generation) setMsgs(priorHistory);
+        },
       }
     );
   }
@@ -106,8 +131,8 @@ export default function ChatDrawer({ open, onToggle, compareIds, municipalities,
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") onToggle();
         }}
-        className="fixed bottom-0 left-[352px] right-0 z-40 flex h-11 cursor-pointer items-center justify-between border-t bg-white px-4"
-        style={{ borderColor: "var(--color-hairline)" }}
+        className="fixed bottom-0 right-0 z-40 flex h-11 cursor-pointer items-center justify-between border-t bg-white px-4"
+        style={{ left: sidebarWidth, borderColor: "var(--color-hairline)" }}
       >
         <div className="flex items-center gap-2">
           <span style={{ color: "#2f5a40" }}>★</span>
@@ -126,12 +151,20 @@ export default function ChatDrawer({ open, onToggle, compareIds, municipalities,
     <div
       id="chat-drawer"
       data-print-root="chat-drawer"
-      className="fixed bottom-0 left-[352px] right-0 z-40 flex flex-col bg-white"
+      className="fixed bottom-0 right-0 z-40 flex flex-col bg-white"
       style={{
-        height: "min(365px, 55vh)",
+        left: sidebarWidth,
+        height: chatHeight,
         borderTop: "2px solid var(--color-panel-dark)",
       }}
     >
+      <div
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label="Resize chat"
+        onPointerDown={startChatDrag}
+        className="absolute -top-1 left-0 right-0 z-10 h-2 cursor-row-resize touch-none print:hidden"
+      />
       {/* Header */}
       <div
         className="flex items-center justify-between border-b px-4 py-2"
@@ -146,6 +179,16 @@ export default function ChatDrawer({ open, onToggle, compareIds, municipalities,
           </p>
         </div>
         <div className="flex items-center gap-3 print:hidden">
+          {msgs.length > 0 && (
+            <button
+              type="button"
+              onClick={newChat}
+              className="text-[12px] font-medium"
+              style={{ color: "var(--color-accent-deep)" }}
+            >
+              New chat
+            </button>
+          )}
           {msgs.length > 0 && (
             <button
               type="button"
