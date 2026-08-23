@@ -66,7 +66,7 @@ export default function ChatDrawer({ open, onToggle, compareIds, municipalities,
   const history = useChatHistory(conversationId);
   useEffect(() => {
     if (history.data && history.data.history.length > 0) {
-      setMsgs(history.data.history);
+      setMsgs((prev) => (prev.length === 0 ? history.data!.history : prev));
     }
   }, [history.data]);
   const print = usePrint(PRINT_TARGET_ID, () => chatExportFilename(province));
