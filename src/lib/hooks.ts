@@ -1,11 +1,10 @@
 import { useEffect, useRef } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   getMunicipalities,
   getMunicipality,
   getScoreBreakdown,
   getProvinceReport,
-  postChat,
   getChatHistory,
   fetchConversationSummaries,
 } from "./api";
@@ -102,13 +101,6 @@ export function useProvinceReport(province: string | null) {
     queryFn: () => getProvinceReport(province as string),
     enabled: province != null,
     retry: false,
-  });
-}
-
-export function useChat() {
-  return useMutation({
-    mutationFn: (payload: { message: string; conversation_id: string }) =>
-      postChat({ message: payload.message, conversation_id: payload.conversation_id }),
   });
 }
 
