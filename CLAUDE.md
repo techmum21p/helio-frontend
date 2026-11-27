@@ -22,7 +22,8 @@ managed (own `.git`) — see `../CLAUDE.md` for the two-repo workspace layout.
 
 Never call an endpoint (real or imagined) that would trigger a live Google
 Places/Tavily fetch. The backend doesn't expose one — don't design a UI flow
-that assumes it will. Only the 6 endpoints in `MIGRATION_PLAN.md` §2 exist.
+that assumes it will. Only the 6 endpoints in `MIGRATION_PLAN.md` §2 exist, plus the two chat-history
+reads (`GET /chat/{conversation_id}` and `POST /chat/summaries`).
 
 ## Stack
 
@@ -71,7 +72,11 @@ that assumes it will. Only the 6 endpoints in `MIGRATION_PLAN.md` §2 exist.
   turns via `GET /chat/{conversation_id}` on mount — see
   `../backend/CLAUDE.md`'s "Chat contract" section. A staleness guard
   prevents that mount-time fetch from clobbering a message sent while a
-  slow LLM reply is still in flight.
+  slow LLM reply is still in flight. A "History" button in its header swaps the
+  message area for `ConversationHistoryList.tsx` (past chats started in this
+  browser, from `POST /chat/summaries`); the browser's conversation ids live in
+  `localStorage` under `helio:conversationIds` (see `src/lib/conversation.ts`).
+  History is per-browser by design — there are no accounts.
 - `src/lib/types.ts` — TS mirrors of the backend's Pydantic models; keep
   field names in sync with `backend/app/models/*.py`.
 - `src/lib/api.ts` — typed fetch wrappers for the backend's 6 endpoints.
