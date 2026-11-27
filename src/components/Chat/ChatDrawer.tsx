@@ -4,7 +4,8 @@ import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { useChat, useChatHistory, useConversationSummaries } from "@/lib/hooks";
+import { useChatHistory, useConversationSummaries } from "@/lib/hooks";
+import { streamChat } from "@/lib/api";
 import { usePrint, filenameSafe } from "@/lib/usePrint";
 import {
   getConversationId,
@@ -65,11 +66,27 @@ function compareLabel(names: string[]): string {
   return `${names.slice(0, 2).join(", ")}, +${names.length - 2} more`;
 }
 
+const TOOL_LABELS: Record<string, string> = {
+  get_top_municipalities: "Looking up top municipalities…",
+  get_municipality_profile: "Checking municipality details…",
+  compare_municipalities: "Comparing municipalities…",
+  search_kb: "Searching the knowledge base…",
+  run_sql_query: "Querying the database…",
+};
+
+function toolStatusLabel(tool: string): string {
+  return TOOL_LABELS[tool] ?? "Working on it…";
+}
+
 export default function ChatDrawer({ open, onToggle, compareIds, municipalities, province, sidebarWidth }: ChatDrawerProps) {
   const [msgs, setMsgs] = useState<ChatMessage[]>([]);
   const [chatInput, setChatInput] = useState("");
   const [conversationId, setConversationId] = useState(() => getConversationId());
-  const chat = useChat();
+  const [sending, setSending] = useState(false);
+  const [sendFailed, setSendFailed] = useState(false);
+  const [streamText, setStreamText] = useState("");
+  const [toolStatus, setToolStatus] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
   const history = useChatHistory(conversationId);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [knownIds, setKnownIds] = useState<string[]>([]);
@@ -89,7 +106,22 @@ export default function ChatDrawer({ open, onToggle, compareIds, municipalities,
   // late and repopulate a conversation the user already cleared.
   const chatGeneration = useRef(0);
 
+  function clearStreamState() {
+    setSending(false);
+    setSendFailed(false);
+    setStreamText("");
+    setToolStatus(null);
+  }
+
+  // Cancels any in-flight stream (nothing is persisted server-side on abort).
+  function abortStream() {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    clearStreamState();
+  }
+
   function newChat() {
+    abortStream();
     chatGeneration.current += 1;
     setConversationId(resetConversationId());
     setMsgs([]);
@@ -110,6 +142,7 @@ export default function ChatDrawer({ open, onToggle, compareIds, municipalities,
   function selectConversation(id: string) {
     setHistoryOpen(false);
     if (id === conversationId) return;
+    abortStream();
     // Same guard "New chat" uses: a reply still in flight for the previous
     // conversation must not land in the one being opened.
     chatGeneration.current += 1;
@@ -130,18 +163,52 @@ export default function ChatDrawer({ open, onToggle, compareIds, municipalities,
     setHistoryOpen(false);
     setMsgs([...priorHistory, { role: "user", content: message }]);
     setChatInput("");
-    chat.mutate(
-      { message, conversation_id: conversationId },
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setSending(true);
+    setSendFailed(false);
+    setStreamText("");
+    setToolStatus(null);
+    const live = () => chatGeneration.current === generation && abortRef.current === controller;
+    const fail = () => {
+      if (!live()) return;
+      setMsgs(priorHistory);
+      clearStreamState();
+      setSendFailed(true);
+      abortRef.current = null;
+    };
+    streamChat(
+      { message, conversation_id: sentConversationId },
       {
-        onSuccess: (res) => {
+        onStatus: (tool) => {
+          if (!live()) return;
+          setStreamText(""); // text before a tool call is provisional
+          setToolStatus(tool ? toolStatusLabel(tool) : null);
+        },
+        onDelta: (text) => {
+          if (!live()) return;
+          setToolStatus(null);
+          setStreamText((t) => t + text);
+        },
+        onDone: (hist) => {
           rememberConversationId(sentConversationId);
-          if (chatGeneration.current === generation) setMsgs(res.history);
+          if (!live()) return;
+          setMsgs(hist);
+          clearStreamState();
+          abortRef.current = null;
         },
-        onError: () => {
-          if (chatGeneration.current === generation) setMsgs(priorHistory);
-        },
-      }
-    );
+        onError: fail,
+      },
+      controller.signal,
+    )
+      .then(() => {
+        // Stream closed without done/error: still live means it never finished.
+        fail();
+      })
+      .catch((err) => {
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        fail();
+      });
   }
 
   function handleSubmit(e: FormEvent) {
@@ -326,15 +393,29 @@ export default function ChatDrawer({ open, onToggle, compareIds, municipalities,
           );
         })}
 
-        {chat.isPending && (
-          <div className="flex items-center gap-2 text-[12px] text-gray-500">
-            <span className="h-2 w-2 animate-pulse rounded-full bg-gray-400" />
-            Thinking…
+        {sending && streamText && (
+          <div className="flex flex-col items-start">
+            <span
+              className="text-[10px] font-semibold uppercase tracking-wide"
+              style={{ color: "var(--color-accent-deep)", fontVariant: "small-caps" }}
+            >
+              HELIO
+            </span>
+            <div className="prose prose-sm max-w-none text-[14.5px] leading-normal">
+              <ReactMarkdown remarkPlugins={[remarkGfm]}>{streamText}</ReactMarkdown>
+            </div>
           </div>
         )}
-        {chat.isError && (
-          <p className="text-sm text-red-600">Failed to send — try again.</p>
+        {sending && !streamText && (
+          <div className="flex items-center gap-2 text-[12px] text-gray-500">
+            <span className="h-2 w-2 animate-pulse rounded-full bg-gray-400" />
+            {toolStatus ?? "Thinking…"}
+          </div>
         )}
+        {sending && streamText && toolStatus && (
+          <div className="text-[12px] text-gray-500">{toolStatus}</div>
+        )}
+        {sendFailed && <p className="text-sm text-red-600">Failed to send — try again.</p>}
       </div>
 
       {/* Input row */}
@@ -350,13 +431,13 @@ export default function ChatDrawer({ open, onToggle, compareIds, municipalities,
           value={chatInput}
           onChange={(e) => setChatInput(e.target.value)}
           onKeyDown={handleKeyDown}
-          disabled={chat.isPending}
+          disabled={sending}
         />
         <button
           type="submit"
           className="rounded border px-3 py-1.5 text-sm font-medium disabled:opacity-50"
           style={{ borderColor: "var(--color-accent)", color: "var(--color-accent-deep)" }}
-          disabled={chat.isPending || !chatInput.trim()}
+          disabled={sending || !chatInput.trim()}
         >
           Send
         </button>
