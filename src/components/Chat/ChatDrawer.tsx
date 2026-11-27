@@ -4,9 +4,16 @@ import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { useChat, useChatHistory } from "@/lib/hooks";
+import { useChat, useChatHistory, useConversationSummaries } from "@/lib/hooks";
 import { usePrint, filenameSafe } from "@/lib/usePrint";
-import { getConversationId, resetConversationId } from "@/lib/conversation";
+import {
+  getConversationId,
+  resetConversationId,
+  setConversationId as persistConversationId,
+  getKnownConversationIds,
+  rememberConversationId,
+} from "@/lib/conversation";
+import ConversationHistoryList from "./ConversationHistoryList";
 import { useResizable } from "@/hooks/useResizable";
 import type { ChatMessage, MunicipalitySummary } from "@/lib/types";
 
@@ -64,6 +71,9 @@ export default function ChatDrawer({ open, onToggle, compareIds, municipalities,
   const [conversationId, setConversationId] = useState(() => getConversationId());
   const chat = useChat();
   const history = useChatHistory(conversationId);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [knownIds, setKnownIds] = useState<string[]>([]);
+  const summaries = useConversationSummaries(knownIds, historyOpen, conversationId);
   const shown = msgs.length > 0 ? msgs : (history.data?.history ?? []);
   const print = usePrint(PRINT_TARGET_ID, () => chatExportFilename(province));
   const { size: chatHeight, startDrag: startChatDrag } = useResizable({
@@ -84,19 +94,47 @@ export default function ChatDrawer({ open, onToggle, compareIds, municipalities,
     setConversationId(resetConversationId());
     setMsgs([]);
     setChatInput("");
+    setHistoryOpen(false);
+  }
+
+  function toggleHistory() {
+    if (historyOpen) {
+      setHistoryOpen(false);
+      return;
+    }
+    // Snapshot the ids at open time so the query key is stable while open.
+    setKnownIds(getKnownConversationIds());
+    setHistoryOpen(true);
+  }
+
+  function selectConversation(id: string) {
+    setHistoryOpen(false);
+    if (id === conversationId) return;
+    // Same guard "New chat" uses: a reply still in flight for the previous
+    // conversation must not land in the one being opened.
+    chatGeneration.current += 1;
+    persistConversationId(id);
+    setConversationId(id);
+    setMsgs([]);
+    setChatInput("");
   }
 
   function sendMessage(text: string) {
     const message = text.trim();
     if (!message) return;
-    const priorHistory = msgs;
+    // After reopening a past chat msgs is [] and the thread comes from the
+    // history query; keep it on screen while the reply is pending.
+    const priorHistory = msgs.length > 0 ? msgs : (history.data?.history ?? []);
+    const sentConversationId = conversationId;
     const generation = chatGeneration.current;
+    setHistoryOpen(false);
     setMsgs([...priorHistory, { role: "user", content: message }]);
     setChatInput("");
     chat.mutate(
       { message, conversation_id: conversationId },
       {
         onSuccess: (res) => {
+          rememberConversationId(sentConversationId);
           if (chatGeneration.current === generation) setMsgs(res.history);
         },
         onError: () => {
@@ -184,6 +222,15 @@ export default function ChatDrawer({ open, onToggle, compareIds, municipalities,
           </p>
         </div>
         <div className="flex items-center gap-3 print:hidden">
+          <button
+            type="button"
+            onClick={toggleHistory}
+            aria-expanded={historyOpen}
+            className="text-[12px] font-medium"
+            style={{ color: "var(--color-accent-deep)" }}
+          >
+            History
+          </button>
           {shown.length > 0 && (
             <button
               type="button"
@@ -194,7 +241,7 @@ export default function ChatDrawer({ open, onToggle, compareIds, municipalities,
               New chat
             </button>
           )}
-          {shown.length > 0 && (
+          {shown.length > 0 && !historyOpen && (
             <button
               type="button"
               onClick={print}
@@ -210,8 +257,19 @@ export default function ChatDrawer({ open, onToggle, compareIds, municipalities,
         </div>
       </div>
 
+      {historyOpen && (
+        <ConversationHistoryList
+          conversations={summaries.data?.conversations}
+          isLoading={summaries.isLoading}
+          isError={summaries.isError}
+          onRetry={() => summaries.refetch()}
+          activeId={conversationId}
+          onSelect={selectConversation}
+        />
+      )}
+
       {/* Messages */}
-      <div className="flex-1 space-y-3 overflow-y-auto px-4 py-3">
+      <div className={historyOpen ? "hidden" : "flex-1 space-y-3 overflow-y-auto px-4 py-3"}>
         {shown.length === 0 && (
           <div className="flex flex-wrap gap-2">
             {SUGGESTIONS.map((s) => (

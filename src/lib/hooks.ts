@@ -7,7 +7,9 @@ import {
   getProvinceReport,
   postChat,
   getChatHistory,
+  fetchConversationSummaries,
 } from "./api";
+import { pruneConversationIds } from "./conversation";
 import type { MunicipalitySummary } from "./types";
 
 export function useMunicipalities() {
@@ -115,5 +117,25 @@ export function useChatHistory(conversationId: string | null) {
     queryKey: ["chat-history", conversationId],
     queryFn: () => getChatHistory(conversationId as string),
     enabled: conversationId != null,
+  });
+}
+
+// Summaries for the History panel. `enabled` should be true only while the
+// panel is open; staleTime 0 means every open re-fetches, so a message sent a
+// moment ago shows up. After each fetch, ids the server returned nothing for
+// are pruned from localStorage — except `protectedId` (the current chat, which
+// has no messages yet if it's brand new). Pruning only ever removes ids that
+// were part of this very request, so a stale result can't delete newer chats.
+export function useConversationSummaries(ids: string[], enabled: boolean, protectedId: string) {
+  return useQuery({
+    queryKey: ["conversation-summaries", ids],
+    queryFn: async () => {
+      const res = await fetchConversationSummaries(ids);
+      const alive = new Set(res.conversations.map((c) => c.conversation_id));
+      pruneConversationIds(ids.filter((id) => !alive.has(id) && id !== protectedId));
+      return res;
+    },
+    enabled: enabled && ids.length > 0,
+    staleTime: 0,
   });
 }
