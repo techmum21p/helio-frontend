@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -87,6 +87,10 @@ export default function ChatDrawer({ open, onToggle, compareIds, municipalities,
   const [streamText, setStreamText] = useState("");
   const [toolStatus, setToolStatus] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  // Auto-scroll: follow new content only while the user is at (or near) the
+  // bottom, so scrolling up to re-read isn't yanked back down mid-stream.
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const stickToBottom = useRef(true);
   const history = useChatHistory(conversationId);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [knownIds, setKnownIds] = useState<string[]>([]);
@@ -105,6 +109,17 @@ export default function ChatDrawer({ open, onToggle, compareIds, municipalities,
   // Bumped on "New chat" so a reply that was still in flight can't land
   // late and repopulate a conversation the user already cleared.
   const chatGeneration = useRef(0);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el && stickToBottom.current) el.scrollTop = el.scrollHeight;
+  }, [shown.length, streamText, toolStatus, sending, historyOpen, open]);
+
+  function onMessagesScroll() {
+    const el = scrollRef.current;
+    if (!el) return;
+    stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+  }
 
   function clearStreamState() {
     setSending(false);
@@ -157,6 +172,7 @@ export default function ChatDrawer({ open, onToggle, compareIds, municipalities,
     if (!message) return;
     // After reopening a past chat msgs is [] and the thread comes from the
     // history query; keep it on screen while the reply is pending.
+    stickToBottom.current = true; // sending always jumps to the newest content
     const priorHistory = msgs.length > 0 ? msgs : (history.data?.history ?? []);
     const sentConversationId = conversationId;
     const generation = chatGeneration.current;
@@ -336,7 +352,11 @@ export default function ChatDrawer({ open, onToggle, compareIds, municipalities,
       )}
 
       {/* Messages */}
-      <div className={historyOpen ? "hidden" : "flex-1 space-y-3 overflow-y-auto px-4 py-3"}>
+      <div
+        ref={scrollRef}
+        onScroll={onMessagesScroll}
+        className={historyOpen ? "hidden" : "flex-1 space-y-3 overflow-y-auto px-4 py-3"}
+      >
         {shown.length === 0 && (
           <div className="flex flex-wrap gap-2">
             {SUGGESTIONS.map((s) => (
