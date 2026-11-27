@@ -5,6 +5,7 @@ import type {
   ChatRequest,
   ChatResponse,
   ChatHistoryResponse,
+  ChatSummariesResponse,
 } from "./types";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL;
@@ -56,4 +57,16 @@ export async function postChat(payload: ChatRequest): Promise<ChatResponse> {
 
 export function getChatHistory(conversationId: string): Promise<ChatHistoryResponse> {
   return getJson(`/chat/${encodeURIComponent(conversationId)}`);
+}
+
+export async function fetchConversationSummaries(ids: string[]): Promise<ChatSummariesResponse> {
+  const res = await fetch(`${API_BASE_URL}/chat/summaries`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ conversation_ids: ids }),
+  });
+  if (!res.ok) {
+    throw new Error(`POST /chat/summaries failed: ${res.status}`);
+  }
+  return res.json() as Promise<ChatSummariesResponse>;
 }

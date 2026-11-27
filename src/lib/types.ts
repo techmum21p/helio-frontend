@@ -77,3 +77,14 @@ export interface ChatResponse {
 export interface ChatHistoryResponse {
   history: ChatMessage[];
 }
+
+export interface ConversationSummary {
+  conversation_id: string;
+  title: string;
+  last_message_at: string | null;
+  message_count: number;
+}
+
+export interface ChatSummariesResponse {
+  conversations: ConversationSummary[];
+}
