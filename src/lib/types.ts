@@ -66,11 +66,14 @@ export interface ChatMessage {
 
 export interface ChatRequest {
   message: string;
-  history: ChatMessage[];
-  run_id?: string;
+  conversation_id: string;
 }
 
 export interface ChatResponse {
   reply: string;
+  history: ChatMessage[];
+}
+
+export interface ChatHistoryResponse {
   history: ChatMessage[];
 }

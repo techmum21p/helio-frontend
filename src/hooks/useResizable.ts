@@ -24,6 +24,10 @@ export function useResizable({ axis, defaultSize, min, max, storageKey, invert =
     try {
       const stored = window.localStorage.getItem(storageKey);
       const parsed = stored != null ? Number(stored) : NaN;
+      // Restoring from localStorage must happen after mount: reading it in a
+      // lazy useState initializer would mismatch the statically exported HTML
+      // (which always renders defaultSize) and cause a hydration error.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       if (!Number.isNaN(parsed)) setSize(clamp(parsed, min, max));
     } catch {
       // localStorage unavailable (private mode, SSR) — fall back to default

@@ -49,9 +49,13 @@ that assumes it will. Only the 6 endpoints in `MIGRATION_PLAN.md` §2 exist.
   see `../docs/superpowers/specs/2026-08-16-atlas-redesign-design.md`.
 - `src/app/login/page.tsx`, `src/app/admin/page.tsx` — static UI shells
   only, no real auth/backing logic yet.
+- `src/app/about/page.tsx` — static About page (project context, scoring
+  methodology, data sources, usage guide). No backing API.
 - `src/components/Header.tsx`, `src/components/Legend.tsx`,
   `src/components/LoadingState.tsx` — top-level chrome and shared loading
   states.
+- `src/hooks/useResizable.ts` — drag-to-resize hook backing the sidebar
+  and chat drawer.
 - `src/components/Sidebar/` — `MunicipalityList.tsx`, `DetailPanel.tsx`,
   `ScoreBreakdownView.tsx`, `CompareBar.tsx`, `TierTag.tsx`.
 - `src/components/Map/` — `MapPane.tsx` (MapLibre GL layers/source),
@@ -61,6 +65,13 @@ that assumes it will. Only the 6 endpoints in `MIGRATION_PLAN.md` §2 exist.
 - `src/components/Dialogs/` — `DialogShell.tsx` (shared portal/print
   wiring), `ComparisonDialog.tsx`, `ReportDialog.tsx`.
 - `src/components/Chat/ChatDrawer.tsx` — fixed-bottom "Ask Helio" chat bar.
+  Chat history is backend-owned, not client-replayed: the drawer generates
+  a `conversation_id` (UUID, persisted in `localStorage`) once per browser,
+  sends only the new message + that id to `POST /chat`, and fetches prior
+  turns via `GET /chat/{conversation_id}` on mount — see
+  `../backend/CLAUDE.md`'s "Chat contract" section. A staleness guard
+  prevents that mount-time fetch from clobbering a message sent while a
+  slow LLM reply is still in flight.
 - `src/lib/types.ts` — TS mirrors of the backend's Pydantic models; keep
   field names in sync with `backend/app/models/*.py`.
 - `src/lib/api.ts` — typed fetch wrappers for the backend's 6 endpoints.
