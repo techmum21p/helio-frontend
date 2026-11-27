@@ -3,10 +3,12 @@ import type {
   ScoreBreakdown,
   ProvinceReport,
   ChatRequest,
+  ChatMessage,
   ChatResponse,
   ChatHistoryResponse,
   ChatSummariesResponse,
 } from "./types";
+import { createSseParser } from "./sse";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL;
 
@@ -69,4 +71,49 @@ export async function fetchConversationSummaries(ids: string[]): Promise<ChatSum
     throw new Error(`POST /chat/summaries failed: ${res.status}`);
   }
   return res.json() as Promise<ChatSummariesResponse>;
+}
+
+export interface StreamHandlers {
+  onStatus: (tool: string | null) => void;
+  onDelta: (text: string) => void;
+  onDone: (history: ChatMessage[]) => void;
+  onError: (message: string) => void;
+}
+
+export async function streamChat(
+  payload: ChatRequest,
+  handlers: StreamHandlers,
+  signal: AbortSignal,
+): Promise<void> {
+  const res = await fetch(`${API_BASE_URL}/chat/stream`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+    signal,
+  });
+  if (!res.ok || !res.body) {
+    handlers.onError(`POST /chat/stream failed: ${res.status}`);
+    return;
+  }
+  let terminal = false;
+  const feed = createSseParser((event, data) => {
+    const d = data as Record<string, unknown>;
+    if (event === "status") handlers.onStatus((d.tool as string | null) ?? null);
+    else if (event === "delta") handlers.onDelta(String(d.text ?? ""));
+    else if (event === "done") {
+      terminal = true;
+      handlers.onDone((d.history as ChatMessage[]) ?? []);
+    } else if (event === "error") {
+      terminal = true;
+      handlers.onError(String(d.message ?? "Chat failed"));
+    }
+  });
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    feed(decoder.decode(value, { stream: true }));
+  }
+  if (!terminal) handlers.onError("Stream ended unexpectedly");
 }
