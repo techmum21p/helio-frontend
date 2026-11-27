@@ -11,7 +11,10 @@ function readList(): string[] {
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter((x): x is string => typeof x === "string" && x.length > 0);
+    const ids = parsed.filter((x): x is string => typeof x === "string" && x.length > 0);
+    // Dedupe and cap so a hand-edited/oversized list can never exceed the
+    // backend's 50-id limit (which would 422 History permanently).
+    return [...new Set(ids)].slice(0, MAX_KNOWN_IDS);
   } catch {
     // localStorage unavailable or value not valid JSON — treat as empty
     return [];
@@ -66,6 +69,13 @@ export function setConversationId(id: string): void {
   } catch {
     // localStorage unavailable — the in-memory selection still works this session
   }
+  remember(id);
+}
+
+// Re-add a conversation to the history list once the server has stored a
+// message for it (a pruned or other-tab chat must reappear). Does not change
+// the current-conversation key.
+export function rememberConversationId(id: string): void {
   remember(id);
 }
 

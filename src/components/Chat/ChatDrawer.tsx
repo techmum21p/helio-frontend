@@ -11,6 +11,7 @@ import {
   resetConversationId,
   setConversationId as persistConversationId,
   getKnownConversationIds,
+  rememberConversationId,
 } from "@/lib/conversation";
 import ConversationHistoryList from "./ConversationHistoryList";
 import { useResizable } from "@/hooks/useResizable";
@@ -121,7 +122,10 @@ export default function ChatDrawer({ open, onToggle, compareIds, municipalities,
   function sendMessage(text: string) {
     const message = text.trim();
     if (!message) return;
-    const priorHistory = msgs;
+    // After reopening a past chat msgs is [] and the thread comes from the
+    // history query; keep it on screen while the reply is pending.
+    const priorHistory = msgs.length > 0 ? msgs : (history.data?.history ?? []);
+    const sentConversationId = conversationId;
     const generation = chatGeneration.current;
     setHistoryOpen(false);
     setMsgs([...priorHistory, { role: "user", content: message }]);
@@ -130,6 +134,7 @@ export default function ChatDrawer({ open, onToggle, compareIds, municipalities,
       { message, conversation_id: conversationId },
       {
         onSuccess: (res) => {
+          rememberConversationId(sentConversationId);
           if (chatGeneration.current === generation) setMsgs(res.history);
         },
         onError: () => {
