@@ -97,6 +97,7 @@ export async function streamChat(
   }
   let terminal = false;
   const feed = createSseParser((event, data) => {
+    if (!data || typeof data !== "object") return;
     const d = data as Record<string, unknown>;
     if (event === "status") handlers.onStatus((d.tool as string | null) ?? null);
     else if (event === "delta") handlers.onDelta(String(d.text ?? ""));

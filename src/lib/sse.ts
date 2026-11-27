@@ -17,11 +17,14 @@ export function createSseParser(
         else if (line.startsWith("data:")) dataLines.push(line.slice(5).replace(/^ /, ""));
       }
       if (dataLines.length === 0) continue;
+      let parsed: unknown;
       try {
-        onEvent(event, JSON.parse(dataLines.join("\n")));
+        parsed = JSON.parse(dataLines.join("\n"));
       } catch {
         // malformed event payload — skip it rather than kill the stream
+        continue;
       }
+      onEvent(event, parsed);
     }
   };
 }
