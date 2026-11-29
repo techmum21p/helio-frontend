@@ -22,6 +22,10 @@ export default function ReportDialog({ open, onClose, province }: ReportDialogPr
     () => `${filenameSafe(province ?? "Philippines")}_Solar_Opportunity_Report`
   );
 
+  // Backend returns 200 with available: false (and a message) when the
+  // province has no stored report — downloads make no sense in that state.
+  const unavailable = !isLoading && !isError && data?.available === false;
+
   return (
     <DialogShell
       open={open}
@@ -39,20 +43,32 @@ export default function ReportDialog({ open, onClose, province }: ReportDialogPr
           >
             Close
           </button>
-          {province && (
-            <a
-              href={getProvinceReportDownloadUrl(province)}
-              download
-              className="rounded border px-3 py-1.5 text-[13px] font-medium"
-              style={{ borderColor: "var(--color-hairline)" }}
-            >
-              Download report (.md)
-            </a>
-          )}
+          {province &&
+            (unavailable ? (
+              <span
+                role="link"
+                aria-disabled="true"
+                className="cursor-not-allowed rounded border px-3 py-1.5 text-[13px] font-medium opacity-50"
+                style={{ borderColor: "var(--color-hairline)" }}
+              >
+                Download report (.md)
+              </span>
+            ) : (
+              <a
+                href={getProvinceReportDownloadUrl(province)}
+                download
+                className="rounded border px-3 py-1.5 text-[13px] font-medium"
+                style={{ borderColor: "var(--color-hairline)" }}
+              >
+                Download report (.md)
+              </a>
+            ))}
           <button
             type="button"
             onClick={print}
-            className="rounded border px-3 py-1.5 text-[13px] font-medium"
+            disabled={unavailable}
+            aria-disabled={unavailable}
+            className="rounded border px-3 py-1.5 text-[13px] font-medium disabled:cursor-not-allowed disabled:opacity-50"
             style={{ borderColor: "var(--color-accent)", color: "var(--color-accent-deep)" }}
           >
             Download PDF
@@ -63,7 +79,12 @@ export default function ReportDialog({ open, onClose, province }: ReportDialogPr
       <div className="max-h-[60vh] overflow-y-auto">
         {isLoading && <p className="text-sm text-gray-500">Loading report…</p>}
         {isError && <p className="text-sm text-red-600">Failed to load report.</p>}
-        {!isLoading && !isError && data && (
+        {unavailable && data && (
+          <p className="text-sm text-gray-500">
+            {data.message ?? `No report is available yet for ${data.province}.`}
+          </p>
+        )}
+        {!isLoading && !isError && data && !unavailable && (
           <div className="prose prose-sm max-w-none text-[14.5px] leading-normal">
             <ReactMarkdown remarkPlugins={[remarkGfm]}>{data.markdown}</ReactMarkdown>
           </div>

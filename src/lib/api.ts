@@ -7,6 +7,8 @@ import type {
   ChatResponse,
   ChatHistoryResponse,
   ChatSummariesResponse,
+  AdminReportRow,
+  RefreshStatus,
 } from "./types";
 import { createSseParser } from "./sse";
 
@@ -117,4 +119,54 @@ export async function streamChat(
     feed(decoder.decode(value, { stream: true }));
   }
   if (!terminal) handlers.onError("Stream ended unexpectedly");
+}
+
+// --- Admin (hidden /admin/reports page) ---------------------------------
+// All admin routes require the X-Admin-Token header. The backend answers 401
+// for a wrong/missing token and 404 when admin is disabled server-side; both
+// surface as AdminAuthError so the page can drop the stored token and re-prompt.
+
+export class AdminAuthError extends Error {
+  constructor(public status: number) {
+    super(status === 404 ? "Admin is not enabled on this server" : "Invalid admin token");
+    this.name = "AdminAuthError";
+  }
+}
+
+async function adminFetch<T>(
+  method: "GET" | "POST",
+  path: string,
+  token: string,
+): Promise<T> {
+  const res = await fetch(`${API_BASE_URL}${path}`, {
+    method,
+    headers: { "X-Admin-Token": token },
+  });
+  if (res.status === 401 || res.status === 404) {
+    throw new AdminAuthError(res.status);
+  }
+  if (!res.ok) {
+    throw new Error(`${method} ${path} failed: ${res.status}`);
+  }
+  return res.json() as Promise<T>;
+}
+
+export function getAdminReports(token: string): Promise<AdminReportRow[]> {
+  return adminFetch("GET", "/admin/reports", token);
+}
+
+export function startReportRefresh(province: string, token: string): Promise<RefreshStatus> {
+  return adminFetch(
+    "POST",
+    `/admin/provinces/${encodeURIComponent(province)}/report/refresh`,
+    token,
+  );
+}
+
+export function getReportRefreshStatus(province: string, token: string): Promise<RefreshStatus> {
+  return adminFetch(
+    "GET",
+    `/admin/provinces/${encodeURIComponent(province)}/report/refresh`,
+    token,
+  );
 }

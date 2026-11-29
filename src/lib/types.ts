@@ -57,6 +57,9 @@ export interface ProvinceReport {
   markdown: string;
   created_at: string | null;
   file_path: string | null;
+  available: boolean;
+  stale: boolean;
+  message: string | null;
 }
 
 export interface ChatMessage {
@@ -87,4 +90,20 @@ export interface ConversationSummary {
 
 export interface ChatSummariesResponse {
   conversations: ConversationSummary[];
+}
+
+export interface AdminReportRow {
+  province: string;
+  available: boolean;
+  created_at: string | null;
+  stale: boolean;
+}
+
+export type RefreshState = "idle" | "running" | "done" | "failed";
+
+export interface RefreshStatus {
+  state: RefreshState;
+  started_at: string | null;
+  finished_at: string | null;
+  error: string | null;
 }
