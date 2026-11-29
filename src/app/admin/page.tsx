@@ -32,6 +32,11 @@ function formatWhen(value: string): string {
   });
 }
 
+// 401/404 means the session lost admin: treat as not-admin.
+function isAuthError(err: unknown): boolean {
+  return err instanceof ApiError && (err.status === 401 || err.status === 404);
+}
+
 function sortUsers(users: AdminUserRow[]): AdminUserRow[] {
   return [...users].sort(
     (a, b) => parseUtc(b.last_seen).getTime() - parseUtc(a.last_seen).getTime(),
@@ -48,7 +53,8 @@ function buildStats(data: AdminUsage): StatCard[] {
   const registered = data.users.filter((u) => !u.is_anonymous).length;
   const guests = data.users.length - registered;
   const messagesToday = data.users.reduce((n, u) => n + u.used_today, 0);
-  const visitorsToday = data.visitors[0]?.visitors ?? 0;
+  const todayUtc = new Date().toISOString().slice(0, 10);
+  const visitorsToday = data.visitors.find((v) => v.day === todayUtc)?.visitors ?? 0;
   return [
     { label: "Registered users", value: String(registered), footnote: "signed in with email" },
     { label: "Guests", value: String(guests), footnote: "anonymous sessions" },
@@ -56,7 +62,7 @@ function buildStats(data: AdminUsage): StatCard[] {
     {
       label: "Visitors today",
       value: String(visitorsToday),
-      footnote: data.visitors[0] ? `as of ${data.visitors[0].day}` : "no visits recorded",
+      footnote: `UTC day ${todayUtc}`,
     },
   ];
 }
@@ -155,6 +161,7 @@ function PurgeControl({ onPurged }: { onPurged: () => void }) {
     onSuccess: onPurged,
     onSettled: () => setConfirming(false),
   });
+  if (isAuthError(purge.error)) notFound();
   const btn = "rounded border px-3 py-1.5 text-[12px] disabled:opacity-50";
   const border = { borderColor: "var(--color-hairline)" };
 
@@ -221,10 +228,7 @@ function Console({ userId }: { userId: string }) {
     queryFn: getAdminUsage,
     retry: false,
   });
-  const err = usage.error;
-  if (err instanceof ApiError && (err.status === 401 || err.status === 404)) {
-    notFound();
-  }
+  if (isAuthError(usage.error)) notFound();
 
   return (
     <div className="mx-auto w-full max-w-[1150px] flex-1 px-8 py-8">
