@@ -121,9 +121,24 @@ function ChatDrawerInner({ open, onToggle, compareIds, municipalities, province,
   const { session, loading: authLoading, isAnonymous } = useAuth();
   const queryClient = useQueryClient();
   const me = useMe();
-  // Set from a 429 (limit) or 401 (session no longer accepted) on send.
-  const [limitVariant, setLimitVariant] = useState<LimitVariant | null>(null);
-  const [authRejected, setAuthRejected] = useState(false);
+  // Set from a 429 (limit) or 401 (session no longer accepted) on send, with
+  // when (ms) and, for a 401, under which access token. Each goes stale (see
+  // promptVariant below) once a later /me fetch, or a new token, says
+  // otherwise, e.g. after a guest links their email in another tab.
+  const [limitHit, setLimitHit] = useState<{ variant: LimitVariant; at: number } | null>(null);
+  const [authRejected, setAuthRejected] = useState<{ token: string | null; at: number } | null>(
+    null,
+  );
+  const accessToken = session?.access_token ?? null;
+  // A new token (refresh, or an upgrade signed in elsewhere) can change what
+  // /me reports; refetch it while a limit/sign-in prompt is up.
+  const prevToken = useRef(accessToken);
+  const promptUp = limitHit != null || authRejected != null;
+  useEffect(() => {
+    if (prevToken.current === accessToken) return;
+    prevToken.current = accessToken;
+    if (promptUp) void queryClient.invalidateQueries({ queryKey: ["me"] });
+  }, [accessToken, promptUp, queryClient]);
   const [msgs, setMsgs] = useState<ChatMessage[]>([]);
   const [chatInput, setChatInput] = useState("");
   const [conversationId, setConversationId] = useState(() => getConversationId());
@@ -222,6 +237,7 @@ function ChatDrawerInner({ open, onToggle, compareIds, municipalities, province,
     stickToBottom.current = true; // sending always jumps to the newest content
     const priorHistory = retry ? [] : msgs.length > 0 ? msgs : (history.data?.history ?? []);
     const sentConversationId = retry?.conversationId ?? conversationId;
+    const sentToken = session.access_token;
     // Keep storage in step with the conversation actually in use, so a reload
     // reopens this chat.
     persistConversationId(sentConversationId);
@@ -285,12 +301,13 @@ function ChatDrawerInner({ open, onToggle, compareIds, municipalities, province,
         if (err instanceof ApiError) {
           // Rejected before the stream started: the message was not counted.
           if (err.status === 429) {
-            if (restore()) setLimitVariant(limitVariantOf(err.code, isAnonymous));
+            if (restore())
+              setLimitHit({ variant: limitVariantOf(err.code, isAnonymous), at: Date.now() });
             refreshMe();
             return;
           }
           if (err.status === 401) {
-            if (restore()) setAuthRejected(true);
+            if (restore()) setAuthRejected({ token: sentToken, at: Date.now() });
             return;
           }
           if (err.status === 403 && err.code === "forbidden_conversation" && !retry && live()) {
@@ -329,9 +346,24 @@ function ChatDrawerInner({ open, onToggle, compareIds, municipalities, province,
         ? "guest_limit"
         : "daily_limit"
       : null;
+  // /me data newer than the event: does it still back the prompt?
+  const meAfter = (at: number) => (meData && me.dataUpdatedAt > at ? meData : null);
+  const meNow = limitHit ? meAfter(limitHit.at) : null;
+  const limitStale =
+    meNow != null &&
+    (meNow.is_admin ||
+      (limitHit?.variant === "ip_limit"
+        ? // /me can't see the per-IP cap; it only stops applying off guest.
+          !meNow.is_anonymous
+        : meNow.remaining == null || meNow.remaining > 0));
+  const limitVariant = limitHit && !limitStale ? limitHit.variant : null;
+  const authStillRejected =
+    authRejected != null &&
+    authRejected.token === accessToken &&
+    meAfter(authRejected.at) == null;
   const promptVariant: ChatAuthVariant | null = authLoading
     ? null
-    : !session || authRejected
+    : !session || authStillRejected
       ? "signed_out"
       : (limitVariant ?? meLimit);
   const canChat = !authLoading && session != null && promptVariant == null;

@@ -37,7 +37,8 @@ function errorMessage(e: unknown): string {
 function LoginForm() {
   const router = useRouter();
   const returnTo = safeReturnTo(useSearchParams().get("returnTo"));
-  const { session, loading, isAnonymous, signInAsGuest, sendMagicLink, signOut } = useAuth();
+  const { session, loading, isAnonymous, signInAsGuest, sendMagicLink, linkEmail, signOut } =
+    useAuth();
   const [email, setEmail] = useState("");
   const [pending, setPending] = useState(false);
   const [sentTo, setSentTo] = useState<string | null>(null);
@@ -68,12 +69,18 @@ function LoginForm() {
     });
   }
 
+  // A guest adding an email keeps their user_id (and chat history): link the
+  // email to the guest account. linkEmail falls back to a sign-in link when
+  // the email already has an account. Otherwise, a plain sign-in link.
+  const sendEmailLink = (target: string) =>
+    session && isAnonymous ? linkEmail(target, returnTo) : sendMagicLink(target, returnTo);
+
   function handleEmail(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const target = email.trim();
     if (!target) return;
     void run(async () => {
-      await sendMagicLink(target, returnTo);
+      await sendEmailLink(target);
       setSentTo(target);
     });
   }
@@ -119,13 +126,13 @@ function LoginForm() {
         <div className="flex flex-col gap-3">
           <h3 className="m-0 text-lg font-medium">Check your inbox</h3>
           <p className="m-0 text-[13px] leading-[1.6] text-neutral-600">
-            We sent a sign-in link to <strong>{sentTo}</strong>. Open it on this device to
+            We sent a link to <strong>{sentTo}</strong>. Open it on this device to
             continue.
           </p>
           <button
             type="button"
             disabled={pending}
-            onClick={() => void run(() => sendMagicLink(sentTo, returnTo))}
+            onClick={() => void run(() => sendEmailLink(sentTo))}
             className={BTN}
             style={BTN_STYLE}
           >

@@ -31,6 +31,15 @@ function requireClient() {
   return sb;
 }
 
+// Supabase Auth error codes meaning "this email already belongs to an
+// account". Decided by code, never by message text; anything else is rethrown.
+const EXISTING_ACCOUNT_CODES = new Set(["email_exists", "identity_already_exists"]);
+
+function isExistingAccountError(error: { code?: string; status?: number }): boolean {
+  if (error.code && EXISTING_ACCOUNT_CODES.has(error.code)) return true;
+  return error.status === 422 && error.code === "user_already_exists";
+}
+
 function redirectUrl(returnTo: string): string {
   return `${window.location.origin}${safeReturnTo(returnTo)}`;
 }
@@ -93,8 +102,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         { emailRedirectTo: redirectUrl(returnTo) },
       );
       if (!error) return;
-      const text = `${error.code ?? ""} ${error.message}`.toLowerCase();
-      if (text.includes("already") || text.includes("registered") || text.includes("exists")) {
+      if (isExistingAccountError(error)) {
+        // The email already has an account: sign in to that one instead.
         await sendMagicLink(email, returnTo);
         return;
       }
