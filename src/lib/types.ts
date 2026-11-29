@@ -57,6 +57,9 @@ export interface ProvinceReport {
   markdown: string;
   created_at: string | null;
   file_path: string | null;
+  available: boolean;
+  stale: boolean;
+  message: string | null;
 }
 
 export interface ChatMessage {
