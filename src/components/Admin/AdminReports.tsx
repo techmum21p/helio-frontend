@@ -41,9 +41,17 @@ function writeStoredToken(token: string | null) {
   }
 }
 
+// The backend sends naive UTC timestamps like "2026-10-10 01:59:59[.ffffff]";
+// `new Date()` would read those as local time, so make them explicit ISO UTC.
+// Strings that already carry a "T", "Z" or offset are left alone.
+function parseUtc(value: string): Date {
+  const naive = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d+)?$/;
+  return new Date(naive.test(value) ? `${value.replace(" ", "T")}Z` : value);
+}
+
 function formatAge(createdAt: string | null): string {
   if (!createdAt) return "none";
-  const then = new Date(createdAt);
+  const then = parseUtc(createdAt);
   if (Number.isNaN(then.getTime())) return createdAt;
   const days = Math.floor((Date.now() - then.getTime()) / 86_400_000);
   const rel =

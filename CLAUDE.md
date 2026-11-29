@@ -1,7 +1,8 @@
 # Helio frontend (Next.js)
 
 Rebuilds the original Streamlit UI (`helio/app.py`) as a Next.js frontend
-consuming the FastAPI backend's 6 REST endpoints. This repo is independently
+consuming the FastAPI backend's 6 REST endpoints (plus the chat-history
+reads and the token-gated admin endpoints, below). This repo is independently
 managed (own `.git`) — see `../CLAUDE.md` for the two-repo workspace layout.
 
 ## Design docs (read before changing structure/stack)
@@ -23,7 +24,12 @@ managed (own `.git`) — see `../CLAUDE.md` for the two-repo workspace layout.
 Never call an endpoint (real or imagined) that would trigger a live Google
 Places/Tavily fetch. The backend doesn't expose one — don't design a UI flow
 that assumes it will. Only the 6 endpoints in `MIGRATION_PLAN.md` §2 exist, plus the two chat-history
-reads (`GET /chat/{conversation_id}` and `POST /chat/summaries`).
+reads (`GET /chat/{conversation_id}` and `POST /chat/summaries`) and the
+token-gated admin endpoints (`GET /admin/reports`,
+`POST|GET /admin/provinces/{p}/report/refresh`, header `X-Admin-Token`).
+The admin endpoints are called ONLY from the hidden `/admin/reports` page;
+they rebuild a stored province report from cached data, never a live
+Places/Tavily fetch.
 
 ## Stack
 
@@ -48,8 +54,14 @@ reads (`GET /chat/{conversation_id}` and `POST /chat/summaries`).
   pane on the right, plus a fixed bottom chat drawer and portaled dialogs.
   Replaced the original two-column `st.columns([3, 1.3])`-style layout —
   see `../docs/superpowers/specs/2026-08-16-atlas-redesign-design.md`.
-- `src/app/login/page.tsx`, `src/app/admin/page.tsx` — static UI shells
-  only, no real auth/backing logic yet.
+- `src/app/login/page.tsx`, `src/app/admin/page.tsx` — static mocks only,
+  no real auth/backing logic; reserved for a later auth project.
+- `src/app/admin/reports/page.tsx` + `src/components/Admin/AdminReports.tsx`
+  — hidden operator page: lists each province's stored report status and
+  triggers/polls the admin refresh. The admin token is entered there and
+  kept in `localStorage`.
+- `src/components/HiddenAdminGateway.tsx` — logo-click gateway: five clicks
+  on the header logo within 2s open `/admin/reports` (no visible link anywhere).
 - `src/app/about/page.tsx` — static About page (project context, scoring
   methodology, data sources, usage guide). No backing API.
 - `src/components/Header.tsx`, `src/components/Legend.tsx`,
@@ -79,7 +91,8 @@ reads (`GET /chat/{conversation_id}` and `POST /chat/summaries`).
   History is per-browser by design — there are no accounts.
 - `src/lib/types.ts` — TS mirrors of the backend's Pydantic models; keep
   field names in sync with `backend/app/models/*.py`.
-- `src/lib/api.ts` — typed fetch wrappers for the backend's 6 endpoints.
+- `src/lib/api.ts` — typed fetch wrappers for the backend's 6 endpoints,
+  the chat-history reads and the admin endpoints.
 - `src/lib/hooks.ts` — React Query hooks (`useMunicipalities` uses
   `staleTime: 600_000`, mirroring the original `@st.cache_data(ttl=600)`).
 - `src/lib/usePrint.ts` — shared print-isolation hook used by the dialogs
