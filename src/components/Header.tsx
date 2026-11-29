@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Logo } from "@/components/icons";
 import Legend from "@/components/Legend";
+import HiddenAdminGateway from "@/components/HiddenAdminGateway";
 
 export default function Header() {
   return (
@@ -9,7 +10,9 @@ export default function Header() {
       style={{ height: 56, borderBottom: "1px solid var(--color-hairline)" }}
     >
       <div className="flex items-center gap-3">
-        <Logo width={26} height={26} />
+        <HiddenAdminGateway>
+          <Logo width={26} height={26} />
+        </HiddenAdminGateway>
         <div className="flex items-baseline gap-2">
           <div className="text-xl font-medium tracking-wide">HELIO</div>
           <div
