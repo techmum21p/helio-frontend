@@ -1,45 +1,29 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { Logo } from "@/components/icons";
+import { useAdminGate } from "./useAdminGate";
 import {
-  AdminAuthError,
+  ApiError,
   getAdminReports,
   getReportRefreshStatus,
   startReportRefresh,
 } from "@/lib/api";
 import type { AdminReportRow, RefreshStatus } from "@/lib/types";
 
-const TOKEN_KEY = "helio_admin_token";
 const POLL_MS = 3000;
 
-// One object per token entry. Requests capture the session they started under
-// and drop their result if it is no longer current (token forgotten, rejected
-// or replaced, even by the same string), so stale responses never write state
-// or start new polling.
-type Session = { token: string };
+// One object per signed-in user id. Requests capture the session they started
+// under and drop their result if it is no longer current (user changed, or the
+// session lost admin via a 401/404), so stale responses never write state or
+// start new polling.
+type Session = { userId: string };
 
 type JobView =
   | { kind: "status"; status: RefreshStatus }
   | { kind: "error"; message: string };
-
-function readStoredToken(): string | null {
-  try {
-    return window.localStorage.getItem(TOKEN_KEY);
-  } catch {
-    return null; // localStorage unavailable (private mode)
-  }
-}
-
-function writeStoredToken(token: string | null) {
-  try {
-    if (token === null) window.localStorage.removeItem(TOKEN_KEY);
-    else window.localStorage.setItem(TOKEN_KEY, token);
-  } catch {
-    // localStorage unavailable — token just lives for this page view
-  }
-}
 
 // The backend sends naive UTC timestamps like "2026-10-10 01:59:59[.ffffff]";
 // `new Date()` would read those as local time, so make them explicit ISO UTC.
@@ -74,57 +58,17 @@ function Badge({ label, color }: { label: string; color: string }) {
   );
 }
 
-function TokenPrompt({
-  message,
-  onSubmit,
-}: {
-  message: string | null;
-  onSubmit: (token: string) => void;
-}) {
-  const [value, setValue] = useState("");
-
-  function handleSubmit(e: FormEvent) {
-    e.preventDefault();
-    const trimmed = value.trim();
-    if (trimmed) onSubmit(trimmed);
+export default function AdminReports() {
+  const gate = useAdminGate();
+  if (gate.status === "loading") return null;
+  if (gate.status === "error") {
+    return <p className="p-8 text-[13px] text-red-700">{gate.message}</p>;
   }
-
-  return (
-    <form
-      onSubmit={handleSubmit}
-      className="mx-auto mt-16 flex w-full max-w-sm flex-col gap-3 rounded border bg-white p-6"
-      style={{ borderColor: "var(--color-hairline)" }}
-    >
-      <label htmlFor="admin-token" className="text-[13px] font-medium">
-        Admin token
-      </label>
-      <input
-        id="admin-token"
-        type="password"
-        autoComplete="off"
-        value={value}
-        onChange={(e) => setValue(e.target.value)}
-        className="rounded border px-3 py-2 text-[14px] outline-none focus:border-neutral-500"
-        style={{ borderColor: "var(--color-hairline)" }}
-        autoFocus
-      />
-      {message && <p className="text-[13px] text-red-700">{message}</p>}
-      <button
-        type="submit"
-        disabled={!value.trim()}
-        className="rounded px-3 py-2 text-[13px] font-medium text-white disabled:opacity-50"
-        style={{ background: "var(--color-accent)" }}
-      >
-        Continue
-      </button>
-    </form>
-  );
+  return <ReportsConsole key={gate.userId} userId={gate.userId} />;
 }
 
-export default function AdminReports() {
-  // undefined = not yet read from localStorage (pre-mount); null = no token.
-  const [token, setToken] = useState<string | null | undefined>(undefined);
-  const [authMessage, setAuthMessage] = useState<string | null>(null);
+function ReportsConsole({ userId }: { userId: string }) {
+  const [lostAdmin, setLostAdmin] = useState(false);
   const [rows, setRows] = useState<AdminReportRow[] | null>(null);
   const [listError, setListError] = useState<string | null>(null);
   const [jobs, setJobs] = useState<Record<string, JobView>>({});
@@ -134,53 +78,40 @@ export default function AdminReports() {
   const sessionRef = useRef<Session | null>(null);
   const isStale = (session: Session) => !alive.current || sessionRef.current !== session;
 
-  function startSession(tok: string | null) {
-    timers.current.forEach((t) => clearTimeout(t));
-    timers.current.clear();
-    sessionRef.current = tok ? { token: tok } : null;
-    setRows(null);
-    setJobs({});
-    setToken(tok);
-  }
-
   useEffect(() => {
     alive.current = true;
+    sessionRef.current = { userId };
     const pending = timers.current;
     return () => {
       alive.current = false;
+      sessionRef.current = null;
       pending.forEach((t) => clearTimeout(t));
       pending.clear();
     };
+  }, [userId]);
+
+  // 401/404 mid-use means the session lost admin: drop everything in flight
+  // and fall through to the 404 page.
+  const handleAuthFailure = useCallback(() => {
+    sessionRef.current = null;
+    timers.current.forEach((t) => clearTimeout(t));
+    timers.current.clear();
+    setLostAdmin(true);
   }, []);
 
-  useEffect(() => {
-    // Reading localStorage must happen after mount: this page is statically
-    // exported, so the prerendered HTML has no access to it.
-    const stored = readStoredToken();
-    sessionRef.current = stored ? { token: stored } : null;
-    setToken(stored);
-  }, []);
-
-  const handleAuthFailure = useCallback((err: AdminAuthError) => {
-    writeStoredToken(null);
-    setAuthMessage(
-      err.status === 404
-        ? "Admin is not enabled on this server."
-        : "That token was rejected. Try again.",
-    );
-    startSession(null);
-  }, []);
+  const isAuthError = (err: unknown) =>
+    err instanceof ApiError && (err.status === 401 || err.status === 404);
 
   const loadList = useCallback(
     async (session: Session) => {
       try {
-        const data = await getAdminReports(session.token);
+        const data = await getAdminReports();
         if (isStale(session)) return;
         setRows(data);
         setListError(null);
       } catch (err) {
         if (isStale(session)) return;
-        if (err instanceof AdminAuthError) handleAuthFailure(err);
+        if (isAuthError(err)) handleAuthFailure();
         else setListError(err instanceof Error ? err.message : "Failed to load reports");
       }
     },
@@ -188,21 +119,8 @@ export default function AdminReports() {
   );
 
   useEffect(() => {
-    if (token && sessionRef.current) void loadList(sessionRef.current);
-  }, [token, loadList]);
-
-  function handleTokenSubmit(value: string) {
-    writeStoredToken(value);
-    setAuthMessage(null);
-    setListError(null);
-    startSession(value);
-  }
-
-  function handleForget() {
-    writeStoredToken(null);
-    setAuthMessage(null);
-    startSession(null);
-  }
+    if (sessionRef.current) void loadList(sessionRef.current);
+  }, [loadList]);
 
   // applyStatus/poll are plain functions (not hooks): they only run from
   // click handlers and timers, and only touch stable callbacks, setters and refs.
@@ -221,12 +139,12 @@ export default function AdminReports() {
 
   async function poll(province: string, session: Session) {
     try {
-      const status = await getReportRefreshStatus(province, session.token);
+      const status = await getReportRefreshStatus(province);
       if (isStale(session)) return;
       applyStatus(province, status, session);
     } catch (err) {
       if (isStale(session)) return;
-      if (err instanceof AdminAuthError) handleAuthFailure(err);
+      if (isAuthError(err)) handleAuthFailure();
       else
         setJobs((prev) => ({
           ...prev,
@@ -254,12 +172,12 @@ export default function AdminReports() {
       },
     }));
     try {
-      const status = await startReportRefresh(province, session.token);
+      const status = await startReportRefresh(province);
       if (isStale(session)) return;
       applyStatus(province, status, session);
     } catch (err) {
       if (isStale(session)) return;
-      if (err instanceof AdminAuthError) handleAuthFailure(err);
+      if (isAuthError(err)) handleAuthFailure();
       else
         setJobs((prev) => ({
           ...prev,
@@ -270,6 +188,8 @@ export default function AdminReports() {
         }));
     }
   }
+
+  if (lostAdmin) notFound();
 
   return (
     <div className="flex min-h-full flex-1 flex-col bg-neutral-50">
@@ -283,15 +203,9 @@ export default function AdminReports() {
           <div className="text-[15px] text-neutral-500">Province reports</div>
         </div>
         <div className="flex items-center gap-5 text-[13px] text-neutral-600">
-          {token && (
-            <button
-              type="button"
-              onClick={handleForget}
-              className="underline-offset-4 hover:underline"
-            >
-              Forget token
-            </button>
-          )}
+          <Link href="/admin" className="underline-offset-4 hover:underline">
+            Usage console
+          </Link>
           <Link href="/" className="underline-offset-4 hover:underline">
             Back to atlas
           </Link>
@@ -299,9 +213,7 @@ export default function AdminReports() {
       </header>
 
       <main className="mx-auto w-full max-w-4xl px-5 py-8">
-        {token === undefined ? null : token === null ? (
-          <TokenPrompt message={authMessage} onSubmit={handleTokenSubmit} />
-        ) : listError ? (
+        {listError ? (
           <div className="flex items-center gap-3 text-[13px] text-red-700">
             <span>Could not load reports: {listError}</span>
             <button
