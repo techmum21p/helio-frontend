@@ -11,6 +11,7 @@ import {
 import type { Session } from "@supabase/supabase-js";
 import { getSupabase } from "./supabase";
 import { resetConversationId } from "./conversation";
+import { safeReturnTo } from "./return-to";
 
 interface AuthValue {
   session: Session | null;
@@ -31,7 +32,7 @@ function requireClient() {
 }
 
 function redirectUrl(returnTo: string): string {
-  return `${window.location.origin}/login?returnTo=${encodeURIComponent(returnTo)}`;
+  return `${window.location.origin}${safeReturnTo(returnTo)}`;
 }
 
 export async function getAccessToken(): Promise<string | null> {
