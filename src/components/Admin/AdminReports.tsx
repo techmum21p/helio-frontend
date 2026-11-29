@@ -14,6 +14,12 @@ import type { AdminReportRow, RefreshStatus } from "@/lib/types";
 const TOKEN_KEY = "helio_admin_token";
 const POLL_MS = 3000;
 
+// One object per token entry. Requests capture the session they started under
+// and drop their result if it is no longer current (token forgotten, rejected
+// or replaced, even by the same string), so stale responses never write state
+// or start new polling.
+type Session = { token: string };
+
 type JobView =
   | { kind: "status"; status: RefreshStatus }
   | { kind: "error"; message: string };
@@ -117,6 +123,17 @@ export default function AdminReports() {
 
   const timers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const alive = useRef(true);
+  const sessionRef = useRef<Session | null>(null);
+  const isStale = (session: Session) => !alive.current || sessionRef.current !== session;
+
+  function startSession(tok: string | null) {
+    timers.current.forEach((t) => clearTimeout(t));
+    timers.current.clear();
+    sessionRef.current = tok ? { token: tok } : null;
+    setRows(null);
+    setJobs({});
+    setToken(tok);
+  }
 
   useEffect(() => {
     alive.current = true;
@@ -131,32 +148,30 @@ export default function AdminReports() {
   useEffect(() => {
     // Reading localStorage must happen after mount: this page is statically
     // exported, so the prerendered HTML has no access to it.
-    setToken(readStoredToken());
+    const stored = readStoredToken();
+    sessionRef.current = stored ? { token: stored } : null;
+    setToken(stored);
   }, []);
 
   const handleAuthFailure = useCallback((err: AdminAuthError) => {
     writeStoredToken(null);
-    timers.current.forEach((t) => clearTimeout(t));
-    timers.current.clear();
-    setRows(null);
-    setJobs({});
     setAuthMessage(
       err.status === 404
         ? "Admin is not enabled on this server."
         : "That token was rejected. Try again.",
     );
-    setToken(null);
+    startSession(null);
   }, []);
 
   const loadList = useCallback(
-    async (tok: string) => {
+    async (session: Session) => {
       try {
-        const data = await getAdminReports(tok);
-        if (!alive.current) return;
+        const data = await getAdminReports(session.token);
+        if (isStale(session)) return;
         setRows(data);
         setListError(null);
       } catch (err) {
-        if (!alive.current) return;
+        if (isStale(session)) return;
         if (err instanceof AdminAuthError) handleAuthFailure(err);
         else setListError(err instanceof Error ? err.message : "Failed to load reports");
       }
@@ -165,48 +180,44 @@ export default function AdminReports() {
   );
 
   useEffect(() => {
-    if (token) void loadList(token);
+    if (token && sessionRef.current) void loadList(sessionRef.current);
   }, [token, loadList]);
 
   function handleTokenSubmit(value: string) {
     writeStoredToken(value);
     setAuthMessage(null);
     setListError(null);
-    setToken(value);
+    startSession(value);
   }
 
   function handleForget() {
     writeStoredToken(null);
-    timers.current.forEach((t) => clearTimeout(t));
-    timers.current.clear();
-    setRows(null);
-    setJobs({});
     setAuthMessage(null);
-    setToken(null);
+    startSession(null);
   }
 
   // applyStatus/poll are plain functions (not hooks): they only run from
   // click handlers and timers, and only touch stable callbacks, setters and refs.
-  function applyStatus(province: string, status: RefreshStatus, tok: string) {
+  function applyStatus(province: string, status: RefreshStatus, session: Session) {
     setJobs((prev) => ({ ...prev, [province]: { kind: "status", status } }));
     if (status.state === "running") {
       const t = setTimeout(() => {
         timers.current.delete(province);
-        void poll(province, tok);
+        void poll(province, session);
       }, POLL_MS);
       timers.current.set(province, t);
     } else if (status.state === "done") {
-      void loadList(tok);
+      void loadList(session);
     }
   }
 
-  async function poll(province: string, tok: string) {
+  async function poll(province: string, session: Session) {
     try {
-      const status = await getReportRefreshStatus(province, tok);
-      if (!alive.current) return;
-      applyStatus(province, status, tok);
+      const status = await getReportRefreshStatus(province, session.token);
+      if (isStale(session)) return;
+      applyStatus(province, status, session);
     } catch (err) {
-      if (!alive.current) return;
+      if (isStale(session)) return;
       if (err instanceof AdminAuthError) handleAuthFailure(err);
       else
         setJobs((prev) => ({
@@ -220,7 +231,8 @@ export default function AdminReports() {
   }
 
   async function handleRefresh(province: string) {
-    if (!token) return;
+    const session = sessionRef.current;
+    if (!session) return;
     const existing = timers.current.get(province);
     if (existing) {
       clearTimeout(existing);
@@ -234,11 +246,11 @@ export default function AdminReports() {
       },
     }));
     try {
-      const status = await startReportRefresh(province, token);
-      if (!alive.current) return;
-      applyStatus(province, status, token);
+      const status = await startReportRefresh(province, session.token);
+      if (isStale(session)) return;
+      applyStatus(province, status, session);
     } catch (err) {
-      if (!alive.current) return;
+      if (isStale(session)) return;
       if (err instanceof AdminAuthError) handleAuthFailure(err);
       else
         setJobs((prev) => ({
@@ -286,7 +298,9 @@ export default function AdminReports() {
             <span>Could not load reports: {listError}</span>
             <button
               type="button"
-              onClick={() => void loadList(token)}
+              onClick={() => {
+                if (sessionRef.current) void loadList(sessionRef.current);
+              }}
               className="rounded border px-2 py-1 text-neutral-700"
               style={{ borderColor: "var(--color-hairline)" }}
             >
