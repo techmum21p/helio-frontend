@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Logo } from "@/components/icons";
 import Legend from "@/components/Legend";
+import HeaderAuth from "@/components/HeaderAuth";
 import HiddenAdminGateway from "@/components/HiddenAdminGateway";
 
 export default function Header() {
@@ -30,6 +31,7 @@ export default function Header() {
         >
           About Helio
         </Link>
+        <HeaderAuth />
         <Legend />
       </div>
     </header>
