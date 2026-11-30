@@ -7,8 +7,10 @@ import {
   getProvinceReport,
   getChatHistory,
   fetchConversationSummaries,
+  getMe,
+  ApiError,
 } from "./api";
-import { pruneConversationIds } from "./conversation";
+import { useAuth } from "./auth";
 import type { MunicipalitySummary } from "./types";
 
 export function useMunicipalities() {
@@ -104,30 +106,45 @@ export function useProvinceReport(province: string | null) {
   });
 }
 
-export function useChatHistory(conversationId: string | null) {
+// Chat reads are per-user, so every key carries the signed-in user's id and
+// nothing runs without a session (a signed-out page makes no gated calls).
+// 4xx answers are expected (404 = another user's conversation), so they are
+// not retried; the drawer simply shows an empty thread.
+function retryUnlessClientError(failureCount: number, error: unknown): boolean {
+  if (error instanceof ApiError && error.status < 500) return false;
+  return failureCount < 3;
+}
+
+export function useMe() {
+  const { session } = useAuth();
   return useQuery({
-    queryKey: ["chat-history", conversationId],
-    queryFn: () => getChatHistory(conversationId as string),
-    enabled: conversationId != null,
+    queryKey: ["me", session?.user.id],
+    queryFn: getMe,
+    enabled: session != null,
+    retry: false,
   });
 }
 
-// Summaries for the History panel. `enabled` should be true only while the
-// panel is open; staleTime 0 means every open re-fetches, so a message sent a
-// moment ago shows up. After each fetch, ids the server returned nothing for
-// are pruned from localStorage — except `protectedId` (the current chat, which
-// has no messages yet if it's brand new). Pruning only ever removes ids that
-// were part of this very request, so a stale result can't delete newer chats.
-export function useConversationSummaries(ids: string[], enabled: boolean, protectedId: string) {
+export function useChatHistory(conversationId: string | null) {
+  const { session } = useAuth();
   return useQuery({
-    queryKey: ["conversation-summaries", ids],
-    queryFn: async () => {
-      const res = await fetchConversationSummaries(ids);
-      const alive = new Set(res.conversations.map((c) => c.conversation_id));
-      pruneConversationIds(ids.filter((id) => !alive.has(id) && id !== protectedId));
-      return res;
-    },
-    enabled: enabled && ids.length > 0,
+    queryKey: ["chat-history", session?.user.id, conversationId],
+    queryFn: () => getChatHistory(conversationId as string),
+    enabled: session != null && conversationId != null,
+    retry: retryUnlessClientError,
+  });
+}
+
+// Summaries for the History panel, scoped server-side to the caller. `enabled`
+// should be true only while the panel is open; staleTime 0 means every open
+// re-fetches, so a message sent a moment ago shows up.
+export function useConversationSummaries(enabled: boolean) {
+  const { session } = useAuth();
+  return useQuery({
+    queryKey: ["conversation-summaries", session?.user.id],
+    queryFn: fetchConversationSummaries,
+    enabled: enabled && session != null,
     staleTime: 0,
+    retry: retryUnlessClientError,
   });
 }

@@ -107,3 +107,35 @@ export interface RefreshStatus {
   finished_at: string | null;
   error: string | null;
 }
+
+export interface Me {
+  user_id: string;
+  email: string | null;
+  is_anonymous: boolean;
+  is_admin: boolean;
+  used: number;
+  limit: number | null;
+  remaining: number | null;
+}
+
+export interface AdminUserRow {
+  user_id: string;
+  email: string | null;
+  is_anonymous: boolean;
+  first_seen: string;
+  last_seen: string;
+  last_ip: string | null;
+  used_today: number;
+  used_total: number;
+}
+
+export interface AdminUsage {
+  users: AdminUserRow[];
+  visitors: { day: string; visitors: number }[];
+}
+
+export interface AdminPurgeResult {
+  guest_ips: number;
+  ip_usage: number;
+  visits: number;
+}

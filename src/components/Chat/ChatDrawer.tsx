@@ -4,17 +4,18 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 
 import { createPortal } from "react-dom";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { useChatHistory, useConversationSummaries } from "@/lib/hooks";
-import { streamChat } from "@/lib/api";
+import { useQueryClient } from "@tanstack/react-query";
+import { useChatHistory, useConversationSummaries, useMe } from "@/lib/hooks";
+import { ApiError, streamChat } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import { usePrint, filenameSafe } from "@/lib/usePrint";
 import {
   getConversationId,
   resetConversationId,
   setConversationId as persistConversationId,
-  getKnownConversationIds,
-  rememberConversationId,
 } from "@/lib/conversation";
 import ConversationHistoryList from "./ConversationHistoryList";
+import ChatAuthPrompt, { type ChatAuthVariant } from "./ChatAuthPrompt";
 import { useResizable } from "@/hooks/useResizable";
 import type { ChatMessage, MunicipalitySummary } from "@/lib/types";
 
@@ -78,7 +79,66 @@ function toolStatusLabel(tool: string): string {
   return TOOL_LABELS[tool] ?? "Working on it…";
 }
 
-export default function ChatDrawer({ open, onToggle, compareIds, municipalities, province, sidebarWidth }: ChatDrawerProps) {
+type LimitVariant = Exclude<ChatAuthVariant, "signed_out">;
+
+function limitVariantOf(code: string | null, isAnonymous: boolean): LimitVariant {
+  if (code === "guest_limit" || code === "ip_limit" || code === "daily_limit") return code;
+  return isAnonymous ? "guest_limit" : "daily_limit";
+}
+
+// Query families whose data belongs to one signed-in user (keyed
+// [family, userId, ...] in lib/hooks.ts).
+const USER_SCOPED_QUERIES = new Set(["me", "chat-history", "conversation-summaries"]);
+
+// Chat state belongs to whoever is signed in. When that changes (sign-out, a
+// different user signing in) the inner drawer is remounted via `key`, which
+// drops msgs/stream state, and the previous user's cached chat queries are
+// removed, so one user's chat never shows for another. The initial
+// null -> user transition on page load (session restore) keeps the stored
+// conversation id; any change away from a real user starts a fresh one.
+export default function ChatDrawer(props: ChatDrawerProps) {
+  const { session } = useAuth();
+  const userId = session?.user.id ?? null;
+  const queryClient = useQueryClient();
+  const [owner, setOwner] = useState(userId);
+  if (owner !== userId) {
+    setOwner(userId);
+    // Idempotent: the remounted drawer reads whatever id is stored now.
+    if (owner !== null) resetConversationId();
+  }
+
+  useEffect(() => {
+    queryClient.removeQueries({
+      predicate: (q) =>
+        USER_SCOPED_QUERIES.has(String(q.queryKey[0])) && (q.queryKey[1] ?? null) !== userId,
+    });
+  }, [queryClient, userId]);
+
+  return <ChatDrawerInner key={userId ?? "signed-out"} {...props} />;
+}
+
+function ChatDrawerInner({ open, onToggle, compareIds, municipalities, province, sidebarWidth }: ChatDrawerProps) {
+  const { session, loading: authLoading, isAnonymous } = useAuth();
+  const queryClient = useQueryClient();
+  const me = useMe();
+  // Set from a 429 (limit) or 401 (session no longer accepted) on send, with
+  // when (ms) and, for a 401, under which access token. Each goes stale (see
+  // promptVariant below) once a later /me fetch, or a new token, says
+  // otherwise, e.g. after a guest links their email in another tab.
+  const [limitHit, setLimitHit] = useState<{ variant: LimitVariant; at: number } | null>(null);
+  const [authRejected, setAuthRejected] = useState<{ token: string | null; at: number } | null>(
+    null,
+  );
+  const accessToken = session?.access_token ?? null;
+  // A new token (refresh, or an upgrade signed in elsewhere) can change what
+  // /me reports; refetch it while a limit/sign-in prompt is up.
+  const prevToken = useRef(accessToken);
+  const promptUp = limitHit != null || authRejected != null;
+  useEffect(() => {
+    if (prevToken.current === accessToken) return;
+    prevToken.current = accessToken;
+    if (promptUp) void queryClient.invalidateQueries({ queryKey: ["me"] });
+  }, [accessToken, promptUp, queryClient]);
   const [msgs, setMsgs] = useState<ChatMessage[]>([]);
   const [chatInput, setChatInput] = useState("");
   const [conversationId, setConversationId] = useState(() => getConversationId());
@@ -93,8 +153,8 @@ export default function ChatDrawer({ open, onToggle, compareIds, municipalities,
   const stickToBottom = useRef(true);
   const history = useChatHistory(conversationId);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [knownIds, setKnownIds] = useState<string[]>([]);
-  const summaries = useConversationSummaries(knownIds, historyOpen, conversationId);
+  // Refetches every time the panel opens (staleTime 0, enabled toggles on).
+  const summaries = useConversationSummaries(historyOpen);
   const shown = msgs.length > 0 ? msgs : (history.data?.history ?? []);
   const print = usePrint(PRINT_TARGET_ID, () => chatExportFilename(province));
   const { size: chatHeight, startDrag: startChatDrag } = useResizable({
@@ -144,14 +204,14 @@ export default function ChatDrawer({ open, onToggle, compareIds, municipalities,
     setHistoryOpen(false);
   }
 
+  // Abort a reply still streaming when the drawer unmounts (e.g. the
+  // signed-in user changed and the drawer is remounted for the new one).
+  useEffect(() => {
+    return () => abortRef.current?.abort();
+  }, []);
+
   function toggleHistory() {
-    if (historyOpen) {
-      setHistoryOpen(false);
-      return;
-    }
-    // Snapshot the ids at open time so the query key is stable while open.
-    setKnownIds(getKnownConversationIds());
-    setHistoryOpen(true);
+    setHistoryOpen((v) => !v);
   }
 
   function selectConversation(id: string) {
@@ -167,14 +227,20 @@ export default function ChatDrawer({ open, onToggle, compareIds, municipalities,
     setChatInput("");
   }
 
-  function sendMessage(text: string) {
+  // `retry` is set only for the automatic resend into a fresh conversation
+  // after a 403 (the stored id belonged to a different sign-in).
+  function sendMessage(text: string, retry?: { conversationId: string }) {
     const message = text.trim();
-    if (!message) return;
+    if (!message || !session) return;
     // After reopening a past chat msgs is [] and the thread comes from the
     // history query; keep it on screen while the reply is pending.
     stickToBottom.current = true; // sending always jumps to the newest content
-    const priorHistory = msgs.length > 0 ? msgs : (history.data?.history ?? []);
-    const sentConversationId = conversationId;
+    const priorHistory = retry ? [] : msgs.length > 0 ? msgs : (history.data?.history ?? []);
+    const sentConversationId = retry?.conversationId ?? conversationId;
+    const sentToken = session.access_token;
+    // Keep storage in step with the conversation actually in use, so a reload
+    // reopens this chat.
+    persistConversationId(sentConversationId);
     const generation = chatGeneration.current;
     setHistoryOpen(false);
     setMsgs([...priorHistory, { role: "user", content: message }]);
@@ -186,12 +252,21 @@ export default function ChatDrawer({ open, onToggle, compareIds, municipalities,
     setStreamText("");
     setToolStatus(null);
     const live = () => chatGeneration.current === generation && abortRef.current === controller;
-    const fail = () => {
-      if (!live()) return;
+    // Undo the optimistic user message and put the text back in the input so
+    // nothing is lost. Returns false if this send is no longer current.
+    const restore = (): boolean => {
+      if (!live()) return false;
       setMsgs(priorHistory);
       clearStreamState();
-      setSendFailed(true);
+      setChatInput(message);
       abortRef.current = null;
+      return true;
+    };
+    const refreshMe = () => queryClient.invalidateQueries({ queryKey: ["me"] });
+    const fail = () => {
+      // The message may have been accepted (and counted) before the failure.
+      refreshMe();
+      if (restore()) setSendFailed(true);
     };
     streamChat(
       { message, conversation_id: sentConversationId },
@@ -207,7 +282,7 @@ export default function ChatDrawer({ open, onToggle, compareIds, municipalities,
           setStreamText((t) => t + text);
         },
         onDone: (hist) => {
-          rememberConversationId(sentConversationId);
+          refreshMe();
           if (!live()) return;
           setMsgs(hist);
           clearStreamState();
@@ -223,6 +298,29 @@ export default function ChatDrawer({ open, onToggle, compareIds, municipalities,
       })
       .catch((err) => {
         if (err instanceof DOMException && err.name === "AbortError") return;
+        if (err instanceof ApiError) {
+          // Rejected before the stream started: the message was not counted.
+          if (err.status === 429) {
+            if (restore())
+              setLimitHit({ variant: limitVariantOf(err.code, isAnonymous), at: Date.now() });
+            refreshMe();
+            return;
+          }
+          if (err.status === 401) {
+            if (restore()) setAuthRejected({ token: sentToken, at: Date.now() });
+            return;
+          }
+          if (err.status === 403 && err.code === "forbidden_conversation" && !retry && live()) {
+            // The stored conversation belongs to another sign-in: start a new
+            // one and resend there.
+            abortRef.current = null;
+            chatGeneration.current += 1;
+            const fresh = resetConversationId();
+            setConversationId(fresh);
+            sendMessage(message, { conversationId: fresh });
+            return;
+          }
+        }
         fail();
       });
   }
@@ -238,6 +336,39 @@ export default function ChatDrawer({ open, onToggle, compareIds, municipalities,
       sendMessage(chatInput);
     }
   }
+
+  // Which prompt (if any) replaces the input row. While the session is still
+  // being restored, show the (disabled) input rather than flashing a prompt.
+  const meData = me.data;
+  const meLimit: LimitVariant | null =
+    meData && !meData.is_admin && meData.remaining === 0
+      ? meData.is_anonymous
+        ? "guest_limit"
+        : "daily_limit"
+      : null;
+  // /me data newer than the event: does it still back the prompt?
+  const meAfter = (at: number) => (meData && me.dataUpdatedAt > at ? meData : null);
+  const meNow = limitHit ? meAfter(limitHit.at) : null;
+  const limitStale =
+    meNow != null &&
+    (meNow.is_admin ||
+      (limitHit?.variant === "ip_limit"
+        ? // /me can't see the per-IP cap; it only stops applying off guest.
+          !meNow.is_anonymous
+        : meNow.remaining == null || meNow.remaining > 0));
+  const limitVariant = limitHit && !limitStale ? limitHit.variant : null;
+  const authStillRejected =
+    authRejected != null &&
+    authRejected.token === accessToken &&
+    meAfter(authRejected.at) == null;
+  const promptVariant: ChatAuthVariant | null = authLoading
+    ? null
+    : !session || authStillRejected
+      ? "signed_out"
+      : (limitVariant ?? meLimit);
+  const canChat = !authLoading && session != null && promptVariant == null;
+  const remaining =
+    canChat && meData && !meData.is_admin && meData.remaining != null ? meData.remaining : null;
 
   const hasCompare = compareIds.length >= 2;
   const hint = hasCompare
@@ -305,15 +436,17 @@ export default function ChatDrawer({ open, onToggle, compareIds, municipalities,
           </p>
         </div>
         <div className="flex items-center gap-3 print:hidden">
-          <button
-            type="button"
-            onClick={toggleHistory}
-            aria-expanded={historyOpen}
-            className="text-[12px] font-medium"
-            style={{ color: "var(--color-accent-deep)" }}
-          >
-            History
-          </button>
+          {session && (
+            <button
+              type="button"
+              onClick={toggleHistory}
+              aria-expanded={historyOpen}
+              className="text-[12px] font-medium"
+              style={{ color: "var(--color-accent-deep)" }}
+            >
+              History
+            </button>
+          )}
           {shown.length > 0 && (
             <button
               type="button"
@@ -357,7 +490,7 @@ export default function ChatDrawer({ open, onToggle, compareIds, municipalities,
         onScroll={onMessagesScroll}
         className={historyOpen ? "hidden" : "flex-1 space-y-3 overflow-y-auto px-4 py-3"}
       >
-        {shown.length === 0 && (
+        {shown.length === 0 && canChat && (
           <div className="flex flex-wrap gap-2">
             {SUGGESTIONS.map((s) => (
               <button
@@ -438,30 +571,39 @@ export default function ChatDrawer({ open, onToggle, compareIds, municipalities,
         {sendFailed && <p className="text-sm text-red-600">Failed to send — try again.</p>}
       </div>
 
-      {/* Input row */}
-      <form
-        onSubmit={handleSubmit}
-        className="flex gap-2 border-t px-4 py-2 print:hidden"
-        style={{ borderColor: "var(--color-hairline)" }}
-      >
-        <input
-          className="flex-1 rounded border px-2 py-1.5 text-sm"
+      {/* Input row (or the sign-in / limit prompt that replaces it) */}
+      {promptVariant ? (
+        <ChatAuthPrompt variant={promptVariant} />
+      ) : (
+        <form
+          onSubmit={handleSubmit}
+          className="flex items-center gap-2 border-t px-4 py-2 print:hidden"
           style={{ borderColor: "var(--color-hairline)" }}
-          placeholder="Ask about any municipality…"
-          value={chatInput}
-          onChange={(e) => setChatInput(e.target.value)}
-          onKeyDown={handleKeyDown}
-          disabled={sending}
-        />
-        <button
-          type="submit"
-          className="rounded border px-3 py-1.5 text-sm font-medium disabled:opacity-50"
-          style={{ borderColor: "var(--color-accent)", color: "var(--color-accent-deep)" }}
-          disabled={sending || !chatInput.trim()}
         >
-          Send
-        </button>
-      </form>
+          <input
+            className="flex-1 rounded border px-2 py-1.5 text-sm"
+            style={{ borderColor: "var(--color-hairline)" }}
+            placeholder="Ask about any municipality…"
+            value={chatInput}
+            onChange={(e) => setChatInput(e.target.value)}
+            onKeyDown={handleKeyDown}
+            disabled={sending || !canChat}
+          />
+          {remaining != null && (
+            <span className="whitespace-nowrap text-[11px] text-gray-500" aria-live="polite">
+              {remaining} {remaining === 1 ? "message" : "messages"} left
+            </span>
+          )}
+          <button
+            type="submit"
+            className="rounded border px-3 py-1.5 text-sm font-medium disabled:opacity-50"
+            style={{ borderColor: "var(--color-accent)", color: "var(--color-accent-deep)" }}
+            disabled={sending || !canChat || !chatInput.trim()}
+          >
+            Send
+          </button>
+        </form>
+      )}
     </div>,
     document.body
   );

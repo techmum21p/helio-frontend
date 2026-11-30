@@ -259,12 +259,14 @@ export default function AboutPage() {
 
         <div className="h-px" style={{ background: "var(--color-hairline)" }} />
 
-        <Link
-          href="/"
-          className="text-xs text-neutral-600 underline underline-offset-4"
-        >
-          ← Back to the atlas
-        </Link>
+        <div className="flex items-center gap-4 text-xs text-neutral-600">
+          <Link href="/" className="underline underline-offset-4">
+            ← Back to the atlas
+          </Link>
+          <Link href="/privacy" className="underline underline-offset-4">
+            Privacy
+          </Link>
+        </div>
       </div>
     </div>
   );
