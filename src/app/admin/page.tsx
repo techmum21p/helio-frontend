@@ -209,7 +209,8 @@ function PurgeControl({ onPurged }: { onPurged: () => void }) {
       {purge.isSuccess && (
         <p className="mt-2 mb-0 text-[12px] text-green-700">
           Purged {purge.data.guest_ips} guest IPs, {purge.data.ip_usage} IP usage
-          rows, {purge.data.visits} visits.
+          rows, {purge.data.visits} visits, {purge.data.chat_messages} chat
+          messages, {purge.data.conversations} conversations.
         </p>
       )}
       {purge.isError && (

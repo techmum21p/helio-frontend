@@ -138,4 +138,6 @@ export interface AdminPurgeResult {
   guest_ips: number;
   ip_usage: number;
   visits: number;
+  chat_messages: number;
+  conversations: number;
 }

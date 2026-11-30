@@ -73,7 +73,10 @@ export default function PrivacyPage() {
             className="m-0 flex list-disc flex-col gap-2 rounded-[4px] border px-4 py-3.5 pl-8 text-sm leading-[1.7]"
             style={{ borderColor: "var(--color-hairline)", color: "var(--color-text)" }}
           >
-            <li>Guest IP addresses and visit records are deleted after 90 days.</li>
+            <li>
+              Guest IP addresses, visit records and chat conversations are
+              deleted after 90 days.
+            </li>
             <li>
               Email addresses and message counts are kept until you ask us to
               delete them.
